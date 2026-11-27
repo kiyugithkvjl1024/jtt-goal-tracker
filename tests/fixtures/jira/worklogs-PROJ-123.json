@@ -1,0 +1,6 @@
+[
+  { "authorAccountId": "me", "started": "2026-11-26T09:30:00.000+0900", "timeSpentSeconds": 7200 },
+  { "authorAccountId": "me", "started": "2026-11-26T15:00:00.000+0900", "timeSpentSeconds": 3600 },
+  { "authorAccountId": "someone-else", "started": "2026-11-26T11:00:00.000+0900", "timeSpentSeconds": 3600 },
+  { "authorAccountId": "me", "started": "2026-11-25T10:00:00.000+0900", "timeSpentSeconds": 7200 }
+]

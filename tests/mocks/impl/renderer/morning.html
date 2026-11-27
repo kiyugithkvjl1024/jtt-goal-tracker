@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- 【静的検査用の代役】renderer/morning.html。TC-STA-01（CSP）・TC-STA-03・TC-STA-04 が調べる -->
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+  <link rel="stylesheet" href="common.css">
+  <title>朝のブリーフィング</title>
+</head>
+<body>
+  <section id="progress"><h2>前回の前進</h2></section>
+  <section id="ifthens"><h2>前回決めた if-then</h2></section>
+  <section id="candidates"><h2>今日の候補</h2></section>
+  <section id="stalled"></section>
+  <button class="primary" id="start">これで始める</button>
+  <button id="close">閉じる</button>
+  <script src="morning.js"></script>
+</body>
+</html>

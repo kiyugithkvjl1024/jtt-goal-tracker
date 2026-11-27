@@ -1,0 +1,10 @@
+[
+  {
+    "key": "PROJ-123",
+    "fields": { "summary": "〇〇の実装", "timeoriginalestimate": 7200 }
+  },
+  {
+    "key": "PROJ-300",
+    "fields": { "summary": "リリース手順の確認", "timeoriginalestimate": null }
+  }
+]

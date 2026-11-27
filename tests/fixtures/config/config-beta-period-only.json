@@ -1,0 +1,6 @@
+{
+  "copilot": {
+    "enabled": true,
+    "betaApproved": { "periodReport": true, "weeklyAdvice": false }
+  }
+}

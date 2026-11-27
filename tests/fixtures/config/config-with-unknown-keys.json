@@ -1,0 +1,12 @@
+{
+  "dataDir": null,
+  "copilot": { "enabled": false },
+  "jira": {
+    "baseUrl": "https://jira.example.invalid",
+    "email": "dummy-user@example.invalid",
+    "apiToken": "dummy-token-not-real"
+  },
+  "jiraToken": "dummy-token-not-real",
+  "timeTrackerAx": { "endpoint": "https://ttax.example.invalid", "apiKey": "dummy-key-not-real" },
+  "ttaxProjectCode": "DUMMY-0000"
+}

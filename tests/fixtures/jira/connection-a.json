@@ -1,0 +1,4 @@
+{
+  "baseUrl": "https://jira-a.example.invalid",
+  "auth": { "type": "dummy", "token": "dummy-token-a-not-real" }
+}

@@ -1,0 +1,5 @@
+[
+  { "key": "PROJ-123", "summary": "〇〇の実装", "estimateHours": 2.0, "hours": 3.0 },
+  { "key": "PROJ-200", "summary": "CI 設定", "estimateHours": null, "hours": 1.0 },
+  { "key": "PROJ-456", "summary": "問い合わせ対応", "estimateHours": null, "hours": 0.5 }
+]

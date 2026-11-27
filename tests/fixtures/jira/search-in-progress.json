@@ -1,0 +1,10 @@
+[
+  {
+    "key": "PROJ-123",
+    "fields": { "summary": "〇〇の実装", "timeoriginalestimate": 7200, "timespent": 36000 }
+  },
+  {
+    "key": "PROJ-200",
+    "fields": { "summary": "CI 設定", "timeoriginalestimate": null, "timespent": 3600 }
+  }
+]

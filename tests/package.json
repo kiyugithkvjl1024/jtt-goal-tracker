@@ -1,0 +1,19 @@
+{
+  "name": "goal-tracker-spec-tests",
+  "private": true,
+  "version": "0.0.0",
+  "description": "goal-tracker の仕様を固定する自動テスト（test-design.md の自動ケース 125件）。tests/mocks/impl のモック実装に対して実行する。",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:alpha": "cross-env GT_SKIP_BETA=1 vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "cross-env": "^7.0.3",
+    "typescript": "^5.6.3",
+    "vitest": "^3.2.4"
+  }
+}

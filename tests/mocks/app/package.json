@@ -1,0 +1,12 @@
+{
+  "name": "goal-tracker-standin",
+  "private": true,
+  "description": "静的検査（TC-STA-01）用の代役。本実装のアプリの package.json に置き換わる。依存は共有モジュールだけ（設計 1.2）。",
+  "main": "src/main/index.js",
+  "dependencies": {
+    "@jtt/jira-client": "file:../jtt/packages/jira-client"
+  },
+  "devDependencies": {
+    "electron": "0.0.0-placeholder"
+  }
+}
