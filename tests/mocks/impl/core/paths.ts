@@ -29,7 +29,6 @@ export function resolvePaths({
     configFile: join(userData, 'config.json'),
     stateFile: join(userData, 'state.json'),
     logFile: join(userData, 'logs', 'app.log'),
-    unsavedDir: join(userData, 'unsaved'),
     dataDir,
     goalsFile: join(dataDir, 'goals.md'),
     goalsDraftFile: join(dataDir, 'goals.draft.md'),

@@ -1,11 +1,10 @@
 /**
  * features/dailyGenerate（テスト設計 2.2.7。TC-DGN-01〜15）
  *
- * 要件を正としたため、設計どおりの実装では不合格になる見込みのもの（テスト設計 3章）：
- * - TC-DGN-10 (b)：#2（D-11）
- * - TC-DGN-14：#3（D-16）
- * - TC-DGN-15 (b)：#4（E15）
- * モック（mocks/impl/features/dailyGenerate.ts）は要件どおりに動く。
+ * 設計の改訂（テスト設計 3章 #2〜#4 は解消済み）に合わせて確かめるもの：
+ * - TC-DGN-10：D-11（Copilot を呼ばなかった日は generated: true にしない）
+ * - TC-DGN-14：D-16・2.4.4（夕の2回目は本人の編集を残し、このセッションの分だけを足す）
+ * - TC-DGN-15：E15（保存に失敗しても dataDir の外に書かない。朝の保存も commitMorning を通す）
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -38,10 +37,12 @@ function eveningDeps(opts: { enabled: boolean; copilot?: (req: unknown) => Copil
   });
 }
 
-/** 夕の一連（submitEvening → AI を呼ぶ場合は generateDaily） */
+/** 夕の一連（submitEvening → needsAi なら generateDaily。設計 5.2.5 のとおり sessionStuck をそのまま渡す） */
 async function runEvening(t: TestDeps, answers: EveningAnswers, worklogs = standardWorklogs()) {
   const submitted = await dailyGenerate.submitEvening(answers, worklogs, t.deps);
-  const generated = submitted.needsAi ? await dailyGenerate.generateDaily(TODAY, worklogs, t.deps) : null;
+  const generated = submitted.needsAi
+    ? await dailyGenerate.generateDaily(TODAY, worklogs, t.deps, submitted.sessionStuck)
+    : null;
   return { submitted, generated };
 }
 
@@ -76,6 +77,16 @@ describe('features/dailyGenerate：入力・検証・組み立て', () => {
     for (const s of ['手戻りを減らしたいから', '見積もり:', 'someone-else', '9.5', '2026-11-25', '明日の一手', 'もし']) {
       expect(text, s).not.toContain(s);
     }
+    // (b) 出所が「仮案そのまま」の回答文も、文中の見積もり・実績の数値ごと回答として渡る（要件 F4 の入力・F5・6.1。設計 D-27）
+    const ASIS = 'PROJ-130 に当日 2.5h の作業時間を記録（見積もり 1.5h）';
+    const text2 = dailyGenerate.buildDailyInput({
+      raw: rawOf({ highlights: [HL], stuck: [{ text: ASIS, origin: 'draftAsIs' }] }),
+      goals: standardGoals(),
+      worklogs,
+    })!.inputText;
+    expect(text2).toContain(ASIS);
+    // 渡さないのは別データとしての見積もり・実績の一覧（`見積もり:` の行など）だけ
+    expect(text2).not.toContain('見積もり:');
   });
 
   // TC-DGN-02（REQ-F4-19）
@@ -99,15 +110,37 @@ describe('features/dailyGenerate：入力・検証・組み立て', () => {
   });
 
   // TC-DGN-04（REQ-F4-17, REQ-F4-18）
-  it('TC-DGN-04: 「仮案そのまま」の詰まりは AI に渡さず、原文のまま今日分かったことに入れる', () => {
+  // 設計 D-27（再確認 R-15 で改訂）：「仮案そのまま」も回答として日次生成に渡す（文中の数値も含む）。言い換えの対象にはしない
+  it('TC-DGN-04: 「仮案そのまま」の詰まりは言い換えない回答として渡し、原文のまま今日分かったことに入れる', async () => {
     const S = 'PROJ-123 に当日 3.0h の作業時間を記録（見積もり 2.0h）';
     const raw = rawOf({ highlights: [HL], stuck: [{ text: S, origin: 'draftAsIs' }] });
     const input = dailyGenerate.buildDailyInput({ raw, goals: standardGoals(), worklogs: standardWorklogs() });
-    expect(input!.inputText).not.toContain(S);
+    expect(input!.inputText).toContain(`## 詰まりの回答（仮案をそのまま使用。言い換えない）\n- ${S}`);
+    expect(input!.inputText).toContain('## 詰まりの回答\n- なし'); // 言い換えさせる詰まりはない
     expect(input!.aiStuck).toEqual([]);
+    // 「仮案そのまま」だけで前進を書く目標もない日は Copilot を呼ばない（4.5.1）
+    expect(dailyGenerate.buildDailyInput({ raw: rawOf({ stuck: [{ text: S, origin: 'draftAsIs' }] }), goals: standardGoals(), worklogs: standardWorklogs() })).toBeNull();
     const doc = makeDoc(TODAY, { raw });
     doc.results = evening.buildResults(raw, standardGoals(), standardWorklogs());
     expect(dailyGenerate.composeDaily(doc, { progressByGoal: { G1: 'P' }, learnings: [] }).learnings).toEqual([S]);
+
+    // (b) 2行の仮案：1行ずつ今日分かったことに写し、保存して読み直しても生データの2行の原文と出所が残る（D-55）
+    const S2 = `${S}\nPROJ-130 に当日 2.5h の作業時間を記録（見積もり なし）`;
+    const raw2 = rawOf({ highlights: [HL], stuck: [{ text: S2, origin: 'draftAsIs' }] });
+    const doc2 = makeDoc(TODAY, { raw: raw2 });
+    doc2.results = evening.buildResults(raw2, standardGoals(), standardWorklogs());
+    const composed = dailyGenerate.composeDaily(doc2, null);
+    expect(composed.learnings).toEqual([S, 'PROJ-130 に当日 2.5h の作業時間を記録（見積もり なし）']);
+    const reread = dailyMd.parseDaily(dailyMd.serializeDaily(composed), TODAY);
+    expect(reread.raw.stuck).toEqual([{ text: S2, origin: 'draftAsIs' }]);
+    expect(reread.learnings).toEqual(composed.learnings);
+
+    // (c) 通常の夕の記録：原文は 5.2.5 手順3で一度だけ写し、生成の合格後に足し直さない（設計 4.5.5、再確認2周目 R-03）
+    const t = eveningDeps({ enabled: true, copilot: () => ({ ok: true, text: '### G1\n- 前進: P' }) });
+    const r = await runEvening(t, { highlights: [HL], stuck: { text: S, origin: 'draftAsIs' }, ifThen: null, shownDraftKeys: [] });
+    expect(r.submitted.needsAi).toBe(true);
+    expect(r.generated?.generated).toBe(true);
+    expect(fileDoc(t).learnings).toEqual([S]);
   });
 
   // TC-DGN-05（REQ-F4-17）
@@ -190,12 +223,12 @@ describe('features/dailyGenerate：保存と生成', () => {
       expect(text).toContain('- worklog: PROJ-123 3.0h / PROJ-200 1.0h / PROJ-456 0.5h');
       expect(text).toContain('- もし朝、最初に計測を始めたときなら、PROJ-123 のテストを書く');
       expect(text).not.toContain('- 前進:');
-      expect(dailyGenerate.shouldShowRetry({ doc: fileDoc(t), config: t.deps.getConfig() })).toBe(true);
+      expect(dailyGenerate.shouldShowRetry({ doc: fileDoc(t), goals: standardGoals(), config: t.deps.getConfig() })).toBe(true);
     }
   });
 
   // TC-DGN-10（REQ-6.2-02, REQ-5.4-02, REQ-5.3-02）
-  // (b) は要件 5.3 を正とした（テスト設計 3章 #2。設計 D-11 では true になる）
+  // 要件 5.3「Copilot 生成に成功したか」（設計 D-11）。(c) は有効でも Copilot を呼ばない日
   it('TC-DGN-10: 無効化中は子プロセスを起動せず、AI に書かせる内容の有無にかかわらず generated: false。エラー表示はしない', async () => {
     const answers: EveningAnswers[] = [
       { highlights: [HL], stuck: null, ifThen: null, shownDraftKeys: [] }, // (a)
@@ -210,8 +243,15 @@ describe('features/dailyGenerate：保存と生成', () => {
       const text = t.fs.get(FILE)!;
       expect(text).toMatch(/^generated: false$/m);
       expect(text).toContain('- worklog: PROJ-123 3.0h');
-      expect(dailyGenerate.shouldShowRetry({ doc: fileDoc(t), config: t.deps.getConfig() })).toBe(false);
+      expect(dailyGenerate.shouldShowRetry({ doc: fileDoc(t), goals: standardGoals(), config: t.deps.getConfig() })).toBe(false);
     }
+    // (c) 有効でも、AI に書かせる内容がない日は Copilot を呼ばず、generated: true にしない。再生成も出さない
+    const c = eveningDeps({ enabled: true, copilot: () => ({ ok: true, text: OK_OUTPUT }) });
+    const r = await runEvening(c, { highlights: [], stuck: null, ifThen: IF_THEN, shownDraftKeys: [] });
+    expect(r.submitted.needsAi).toBe(false);
+    expect(c.copilotCalls).toHaveLength(0);
+    expect(c.fs.get(FILE)!).toMatch(/^generated: false$/m);
+    expect(dailyGenerate.shouldShowRetry({ doc: fileDoc(c), goals: standardGoals(), config: c.deps.getConfig() })).toBe(false);
   });
 
   // TC-DGN-11（REQ-F4-21, REQ-5.3-13）
@@ -282,26 +322,87 @@ describe('features/dailyGenerate：保存と生成', () => {
   });
 
   // TC-DGN-14（REQ-5.3-14）
-  // 要件 5.3 を正とした（テスト設計 3章 #3。設計 D-16 では作り直しで置き換わる）
-  it('TC-DGN-14: 本人が直した「前進」の文と、足した「メモ」節は、夕の2回目の後も残る', async () => {
+  // 設計 D-16・2.4.4：夕の2回目は本人が直した「前進」「今日分かったこと」とチケットの置き場所を残し、このセッションの分だけを足す
+  it('TC-DGN-14: 本人が直した「前進」「今日分かったこと」・紐付けと、足した「メモ」節は、夕の2回目の後も残り、新しい回答の分が足される', async () => {
+    // 本人が直した内容：G1 の前進の文、今日分かったことの文、PROJ-456 を目標外から G1 の節へ移した
     const first = makeDoc(TODAY, {
       generated: true,
-      goals: [{ id: 'G1', name: '設計レビューの質を上げる', progress: '本人が直した前進の文', work: [{ key: 'PROJ-123', hours: 3.0 }] }],
-      outside: [{ key: 'PROJ-456', hours: 0.5 }],
+      goals: [
+        {
+          id: 'G1',
+          name: '設計レビューの質を上げる',
+          progress: '本人が直した前進の文',
+          work: [{ key: 'PROJ-123', hours: 3.0 }, { key: 'PROJ-456', hours: 0.5 }],
+        },
+      ],
+      learnings: ['本人が直した分かったこと'],
       ifThens: ['T1'],
-      raw: { highlights: [HL], stuck: [], worklog: [{ key: 'PROJ-123', hours: 3.0 }, { key: 'PROJ-456', hours: 0.5 }] },
+      raw: {
+        highlights: [HL],
+        stuck: [{ text: 'S1', origin: 'self' }],
+        worklog: [{ key: 'PROJ-123', hours: 3.0 }, { key: 'PROJ-456', hours: 0.5 }],
+      },
       extraSections: [{ heading: 'メモ', body: '- 本人のメモ\n- 2行目' }],
     });
-    const t = eveningDeps({ enabled: true, copilot: () => ({ ok: true, text: OK_OUTPUT }), files: { [FILE]: dailyMd.serializeDaily(first) } });
-    await runEvening(t, { highlights: [], stuck: null, ifThen: { situation: '昼休みから戻ったとき', action: 'PROJ-200 の設定を見直す' }, shownDraftKeys: [] });
+    const t = eveningDeps({
+      enabled: true,
+      copilot: () => ({ ok: true, text: '## 今日分かったこと\n- L2' }),
+      files: { [FILE]: dailyMd.serializeDaily(first) },
+    });
+    await runEvening(t, {
+      highlights: [],
+      stuck: { text: 'S2', origin: 'self' },
+      ifThen: { situation: '昼休みから戻ったとき', action: 'PROJ-200 の設定を見直す' },
+      shownDraftKeys: [],
+    });
     const text = t.fs.get(FILE)!;
     expect(text).toContain('## メモ\n- 本人のメモ\n- 2行目');
     expect(text).toContain('- 前進: 本人が直した前進の文');
+    expect(text).toContain('- 関連作業: PROJ-123（3.0h）, PROJ-456（0.5h）'); // 本人が移した置き場所のまま
+    expect(text).toContain('### G2: テスト自動化を広げる\n- 関連作業: PROJ-200（1.0h）'); // 新しいチケットは紐付け規則で足す
+    expect(text).not.toContain('### 目標外');
+    expect(text).toContain('## 今日分かったこと\n- 本人が直した分かったこと\n- L2'); // 既存の行の後ろに、このセッションの分
     expect(text).toContain('- もし昼休みから戻ったときなら、PROJ-200 の設定を見直す'); // 2回目の回答も入っている
+    // AI に渡すのはこのセッションの詰まりだけ。本人が直した文と前のセッションの詰まりは渡さない
+    const input = t.copilotCalls.at(-1)!.input;
+    expect(input).toContain('- S2');
+    for (const s of ['S1', '本人が直した前進の文', '本人が直した分かったこと']) expect(input, s).not.toContain(s);
+
+    // (b) 前回の生成が済んでいない日（generated: false。S1 の言い換えと G1 の前進が残っている）に本人が「今日分かったこと」を書いた。
+    //     夕の2回目でも本人の行は消えない。Copilot 無効なら足すだけ、有効なら S1・S2 の言い換えを後ろに足す（2.4.4・再確認 R-03）
+    const pending = makeDoc(TODAY, {
+      generated: false,
+      goals: [{ id: 'G1', name: '設計レビューの質を上げる', progress: null, work: [{ key: 'PROJ-123', hours: 3.0 }] }],
+      learnings: ['本人が書いた分かったこと'],
+      ifThens: [],
+      raw: { highlights: [HL], stuck: [{ text: 'S1', origin: 'self' }], worklog: [{ key: 'PROJ-123', hours: 3.0 }] },
+    });
+    const second = { highlights: [], stuck: { text: 'S2', origin: 'self' } as Stuck, ifThen: null, shownDraftKeys: [] };
+    for (const enabled of [false, true]) {
+      const p = eveningDeps({
+        enabled,
+        copilot: () => ({ ok: true, text: '### G1\n- 前進: P\n## 今日分かったこと\n- L1\n- L2' }),
+        files: { [FILE]: dailyMd.serializeDaily(pending) },
+      });
+      const r = await runEvening(p, second);
+      const after = fileDoc(p);
+      expect(after.raw.stuck.map((s) => s.text), String(enabled)).toEqual(['S1', 'S2']);
+      if (!enabled) {
+        expect(r.submitted.needsAi).toBe(false);
+        expect(after.learnings).toEqual(['本人が書いた分かったこと']);
+        expect(after.generated).toBe(false);
+      } else {
+        expect(after.learnings).toEqual(['本人が書いた分かったこと', 'L1', 'L2']);
+        expect(after.generated).toBe(true);
+        const sent = p.copilotCalls.at(-1)!.input;
+        for (const s of ['- S1', '- S2']) expect(sent, s).toContain(s);
+        expect(sent).not.toContain('本人が書いた分かったこと');
+      }
+    }
   });
 
   // TC-DGN-15（REQ-6.1-01, REQ-F7-01）
-  // (b) は要件 6.1 を正とした（テスト設計 3章 #4。設計 E15 は userData/unsaved に退避する）
+  // 要件 6.1・設計 E15（保存に失敗しても退避しない）。朝の保存も features の commitMorning を通す
   it('TC-DGN-15: 目標と日次実績の内容は dataDir の配下にだけ書き、保存に失敗しても dataDir の外に書かない', async () => {
     const inDataDir = (p: string) => norm(p).startsWith(`${DATA_DIR}/`);
 
@@ -313,9 +414,9 @@ describe('features/dailyGenerate：保存と生成', () => {
         return r.purpose === 'goalsExtract' ? { ok: true, text: fixture('copilot/goals-extract-ok.md') } : { ok: true, text: OK_OUTPUT };
       },
     });
-    const m = morning.applyMorningCommit(null, { date: TODAY, selected: ['PROJ-123 〇〇の実装'], rewrites: [] });
-    // 朝の保存は main（IPC morning:commit）が dailyFile のパスへ書く（テスト設計 3.1：朝には deps を受け取る関数がない）
-    await a.deps.fs.writeText(pathsMod.dailyFile(a.deps.paths, TODAY), dailyMd.serializeDaily(m!));
+    // 朝の保存（IPC morning:commit の本体）
+    expect(await morning.commitMorning({ selected: ['PROJ-123 〇〇の実装'], rewrites: [] }, a.deps)).toEqual({ ok: true });
+    expect(a.fs.get(pathsMod.dailyFile(a.deps.paths, TODAY))).toContain('- 今日の候補: PROJ-123 〇〇の実装');
     await runEvening(a, { highlights: [HL], stuck: STUCK_SELF, ifThen: IF_THEN, shownDraftKeys: [] });
     await goalsImport.extractGoals(['/img/a.png'], a.deps);
     expect(a.fs.attemptedPaths().length).toBeGreaterThanOrEqual(2);
@@ -326,6 +427,8 @@ describe('features/dailyGenerate：保存と生成', () => {
     b.fs.failWrite = (p) => inDataDir(p);
     const r = await dailyGenerate.submitEvening({ highlights: [HL], stuck: STUCK_SELF, ifThen: IF_THEN, shownDraftKeys: [] }, standardWorklogs(), b.deps);
     expect(r.savedTo).toBeNull();
+    expect(r.needsAi).toBe(false); // 保存できていないので生成に進まない（5.2.5 手順4・D-49）
+    expect(await morning.commitMorning({ selected: ['PROJ-123 〇〇の実装'], rewrites: [] }, b.deps)).toEqual({ ok: false });
     expect(await goalsImport.extractGoals(['/img/a.png'], b.deps)).toEqual({ ok: false, reason: 'failed' });
     expect(b.fs.attemptedPaths().length).toBeGreaterThan(0);
     expect(b.fs.attemptedPaths().filter((p) => !inDataDir(p))).toEqual([]);

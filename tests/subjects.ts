@@ -4,7 +4,7 @@
  * - 現在は tests/mocks/impl/ のモック実装（「正しい実装の最小形」）を指している。
  * - 本実装ができたら、各 import を src/ のモジュールに向け直す（例：`../src/core/config.js`）。
  * - 型は tests/targets/ のインターフェース（詳細設計 8 章の写し）で受ける。モックの余分な関数は型の外になるので、
- *   テストは設計のインターフェースと、targets/proposed.ts（設計にない関数）だけを使う。
+ *   テストは設計のインターフェースと、targets/proposed.ts（設計 8 章に後から足した関数。設計 8.10）だけを使う。
  */
 import * as configImpl from './mocks/impl/core/config';
 import * as dateUtilImpl from './mocks/impl/core/dateUtil';
@@ -102,8 +102,8 @@ export const weeklyAdvice: Omit<WeeklyAdviceModule, 'validateWeeklyOutput'> &
 export const periodReport: PeriodReportModule = periodReportImpl;
 
 /**
- * 同梱の既定プロンプトの読み出し（設計 2.1 の src/copilot/defaults/）。
- * 本実装では defaults のフォルダを指すように直す。
+ * 同梱の既定プロンプトの読み出し（設計 2.1 の src/copilot/defaults/。copilot/prompts が公開する。設計 8.5）。
+ * DEFAULT_PROMPT_FILES は α と β のすべてのファイル名（α だけは prompts.ALPHA_PROMPT_FILES）。
  */
 export const readDefaultPrompt: (name: string) => string = promptsImpl.readDefaultPrompt;
 export const DEFAULT_PROMPT_FILES: readonly string[] = promptsImpl.DEFAULT_PROMPT_FILES;

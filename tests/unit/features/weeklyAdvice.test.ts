@@ -1,6 +1,6 @@
 /**
  * features/weeklyAdvice（β。テスト設計 2.2.8。TC-WAD-01〜08）
- * TC-WAD-07・08 は設計にない関数（targets/proposed.ts の loadWeeklyCandidates・saveWeeklyDecision）を使う（テスト設計 3.1）。
+ * TC-WAD-05・07・08 は設計 8.8 の loadWeeklyCandidates・saveWeeklyDecision（targets/proposed.ts）を使う。
  */
 import { expect, it } from 'vitest';
 import { describeBeta } from '../../helpers/beta';
@@ -68,8 +68,23 @@ describeBeta('features/weeklyAdvice（β）', () => {
     expect(weeklyAdvice.validateWeeklyOutput(cand('G1', 1, '2026-11-02「前進」X'), opts).ok).toBe(false);
     // (e)「すべき」
     expect(weeklyAdvice.validateWeeklyOutput(cand('G1', 1).replace('をすると、', 'をすべきで、'), opts).ok).toBe(false);
-    // (f)「あなたは〜が足りない」
+    // (f)「あなたは〜が足りない」、「あなた」のない「〜が足りない」
     expect(weeklyAdvice.validateWeeklyOutput(`${cand('G1', 1)}\n- 候補: あなたはレビューが足りない\n- 根拠: 2026-11-24「前進」X`, opts).ok).toBe(false);
+    expect(weeklyAdvice.validateWeeklyOutput(`${cand('G1', 1)}\n- 候補: レビューの量が足りない\n- 根拠: 2026-11-24「前進」X`, opts).ok).toBe(false);
+    // (g) 事実の記述（％・「不足分」）は弾かない
+    const fact = cand('G1', 1).replace('の行動1をすると', 'のカバレッジを 80% まで上げ、不足分のテストを足すと');
+    expect(weeklyAdvice.validateWeeklyOutput(fact, opts).ok).toBe(true);
+    // (h) records を渡すと、根拠の該当箇所がその日のその節の記録にない候補を捨てる（D-56）
+    const records = { '2026-11-24': { progress: ['観点表を作った'], learnings: [] }, '2026-11-26': { progress: [], learnings: ['手順を先に書くと進めやすい'] } };
+    const h = weeklyAdvice.validateWeeklyOutput(
+      [
+        cand('G1', 1, '2026-11-24「前進」観点表を作った／2026-11-26「今日分かったこと」手順を先に書く'),
+        cand('G2', 1, '2026-11-24「前進」記録にない文'),
+        cand('G3', 1, '2026-11-26「前進」手順を先に書く'), // 節が違う
+      ].join('\n'),
+      { ...opts, records },
+    );
+    expect(h.ok && h.candidates.map((x) => x.goalId)).toEqual(['G1']);
   });
 
   // TC-WAD-03（REQ-F9-13）
@@ -107,11 +122,23 @@ describeBeta('features/weeklyAdvice（β）', () => {
   });
 
   // TC-WAD-05（REQ-F9-09, REQ-F9-10）
-  it('TC-WAD-05: ファイルの週ではなく採用した日で判定する（日曜に開き月曜に採用した場合）', () => {
+  it('TC-WAD-05: ファイルの週ではなく採用した日で判定する（日曜に開き月曜に採用した場合）。保存から翌週の朝の表示までつながる', async () => {
     const texts = { '2026-W48': weeklyText('2026-W48', [{ text: 'M', date: '2026-11-30' }]) };
     expect(weeklyAdvice.pickWeeklyCandidateForMorning('2026-12-02', texts)).toBeNull(); // (a) W49
     expect(weeklyAdvice.pickWeeklyCandidateForMorning('2026-12-09', texts)).toEqual({ goalId: 'G1', text: 'M' }); // (b) W50
     expect(weeklyAdvice.pickWeeklyCandidateForMorning('2026-12-16', texts)).toBeNull(); // (c) W51
+
+    // (d) 2026-11-29（日、W48）に画面を開き、2026-11-30（月、W49）に「採用」を押す
+    const opened = makeDeps({ now: at('2026-11-29', '20:00'), files: { [P.goalsFile]: GOALS_MD } });
+    const { weekId } = await weeklyAdvice.loadWeeklyCandidates(opened.deps);
+    expect(weekId).toBe('2026-W48');
+    const t = makeDeps({ now: at('2026-11-30', '08:50'), files: { [P.goalsFile]: GOALS_MD } });
+    await weeklyAdvice.saveWeeklyDecision({ weekId, goalId: 'G1', text: 'M2', basis: '2026-11-24「前進」X', decision: 'adopt' }, t.deps);
+    const saved = t.fs.get(pathsMod.weeklyFile(P, '2026-W48'))!; // 開いた週のファイル
+    expect(saved).toContain('- 採用した日: 2026-11-30'); // 押した日
+    expect(t.fs.get(pathsMod.weeklyFile(P, '2026-W49'))).toBeNull();
+    expect(weeklyAdvice.pickWeeklyCandidateForMorning('2026-12-09', { '2026-W48': saved })).toEqual({ goalId: 'G1', text: 'M2' }); // 採用日の翌週の朝
+    expect(weeklyAdvice.pickWeeklyCandidateForMorning('2026-12-02', { '2026-W48': saved })).toBeNull();
   });
 
   // TC-WAD-06（REQ-F9-03, REQ-F9-06）
@@ -126,8 +153,9 @@ describeBeta('features/weeklyAdvice（β）', () => {
   it('TC-WAD-07: 採否は weekly/2026-W48.md にだけ書き、daily md・goals.md・明日の一手を変えず、理由を求めない', async () => {
     const daily = dailyMd.serializeDaily(makeDoc('2026-11-27', { ifThens: ['もしA なら、B'], raw: { highlights: [{ text: 'H', goalId: null }] } }));
     const t = makeDeps({ now: at('2026-11-27', '17:40'), files: { [P.goalsFile]: GOALS_MD, [dailyPath('2026-11-27')]: daily } });
-    expect(await weeklyAdvice.saveWeeklyDecision({ goalId: 'G1', text: '候補A', basis: '2026-11-24「前進」X', decision: 'adopt' }, t.deps)).toEqual({ ok: true });
-    expect(await weeklyAdvice.saveWeeklyDecision({ goalId: 'G2', text: '候補B', basis: '2026-11-25「前進」Y', decision: 'skip' }, t.deps)).toEqual({ ok: true });
+    const weekId = '2026-W48'; // weekly:load が返す、開いた週
+    expect(await weeklyAdvice.saveWeeklyDecision({ weekId, goalId: 'G1', text: '候補A', basis: '2026-11-24「前進」X', decision: 'adopt' }, t.deps)).toEqual({ ok: true });
+    expect(await weeklyAdvice.saveWeeklyDecision({ weekId, goalId: 'G2', text: '候補B', basis: '2026-11-25「前進」Y', decision: 'skip' }, t.deps)).toEqual({ ok: true });
     expect(t.fs.writtenPaths()).toEqual([norm(pathsMod.weeklyFile(P, '2026-W48'))]);
     expect(t.fs.get(dailyPath('2026-11-27'))).toBe(daily);
     expect(t.fs.get(P.goalsFile)).toBe(GOALS_MD);
@@ -138,7 +166,8 @@ describeBeta('features/weeklyAdvice（β）', () => {
   it('TC-WAD-08: 無効化・未承認・生成失敗のどれでも候補0件で導線を出さず、代わりの候補も作らない', async () => {
     const files: Record<string, string> = { [P.goalsFile]: GOALS_MD };
     for (const d of week(4)) files[dailyPath(d.date)] = dailyMd.serializeDaily(d);
-    const ok: CopilotResult = { ok: true, text: '### G1\n- 候補: 観点表を使うと、目印に近づく可能性がある\n- 根拠: 2026-11-23「前進」X' };
+    // 根拠の該当箇所は、11-23 の daily md の「前進」の文（根拠の確認に通るもの）
+    const ok: CopilotResult = { ok: true, text: '### G1\n- 候補: 観点表を使うと、目印に近づく可能性がある\n- 根拠: 2026-11-23「前進」2026-11-23 の前進' };
     const cases = [
       { config: makeConfig(), out: ok, calls: 0 }, // (a) enabled false
       { config: makeConfig({ copilot: { enabled: true } }), out: ok, calls: 0 }, // (b) 未承認

@@ -1,6 +1,6 @@
 /**
  * features/periodReport（β。テスト設計 2.2.8。TC-PRP-01〜05）
- * TC-PRP-04 (c)〜(e) は要件 F8 を正とした（テスト設計 3章 #5。設計 4.8 の禁止語には評価語がない）。
+ * TC-PRP-04 は設計 4.8（D-33）の β の追加語で確かめる。評価語は弾き、事実の記述は通す（テスト設計 3章 #5 は解消済み）。
  */
 import { expect, it } from 'vitest';
 import { describeBeta } from '../../helpers/beta';
@@ -80,6 +80,8 @@ describeBeta('features/periodReport（β）', () => {
     expect(periodReport.validateReportOutput(ok.replace('観点表ができ、指摘が修正に反映された', 'G1 を達成した'), opts).ok).toBe(false); // (c)
     expect(periodReport.validateReportOutput(ok.replace('環境差分の確認を先にすると進めやすい', 'レビューが不足している'), opts).ok).toBe(false); // (d)
     expect(periodReport.validateReportOutput(ok.replace('観点表ができ、指摘が修正に反映された', '達成率 80%'), opts).ok).toBe(false); // (e)
+    // (f) 事実の記述（％・「不足分」）は評価語として弾かない（設計 4.8・D-33）
+    expect(periodReport.validateReportOutput(ok.replace('観点表ができ、指摘が修正に反映された', 'カバレッジを 80% にし、不足分のテストを足した'), opts).ok).toBe(true);
   });
 
   // TC-PRP-05（REQ-F8-09）

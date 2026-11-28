@@ -91,7 +91,7 @@
 - 「カバー率」は、要件 ID の行にテストケースが1件以上紐づいている割合（紐付け率）であり、要件の文のすべての部分をテストで確かめた割合ではない。1つの行に複数の振る舞いがまとまった要件で、自動・手動のどちらでも確かめていない部分は、下の「未検証の部分」に挙げる。
 - 内訳：α の要件 156件、β の要件 24件（F8 11件、F9 13件）。F2・6.3 の β 部分（REQ-F2-05、REQ-6.3-02）と、2章の β の配布（REQ-2-04）は α の章の中で数えている。
 - テストケース：全 159件（自動 125件、手動 34件）。そのうち β で実施するもの：自動 21件、手動 4件。
-- 要件 ID ごとの自動・手動の別（1.3 の「自動・手動」列）：自動のみ 91件、手動のみ 19件、自動と手動の両方 70件（合計 180件）。
+- 要件 ID ごとの自動・手動の別（1.3 の「自動・手動」列）：自動のみ 90件、手動のみ 19件、自動と手動の両方 71件（合計 180件）。
 
 未検証の部分（紐づいたテストはあるが、要件の文のうちテストで確かめていない部分）：
 
@@ -354,7 +354,7 @@
 
 | 要件ID | 要件の要約 | 詳細設計の該当箇所（節番号） | テストケースID | 自動・手動 |
 |---|---|---|---|---|
-| REQ-7-01 | α では週次・月次レポートや週次の目標修正提案を作らない | 1.5 | TC-STA-08 | 自動 |
+| REQ-7-01 | α では週次・月次レポートや週次の目標修正提案を作らない | 1.5 | TC-STA-08, TC-MAN-32 | 自動・手動 |
 | REQ-7-02 | Jira のステータスを自動で変更しない | 3.2.3 | TC-JIRA-01 | 自動 |
 | REQ-7-03 | worklog を自動で修正・登録しない | 3.2.3 | TC-JIRA-01 | 自動 |
 | REQ-7-04 | TimeTracker AX 側を変更しない | 3.3.1 | TC-STA-07, TC-MAN-06 | 自動・手動 |
@@ -539,7 +539,7 @@
 | TC-MAN-29 | 手動（β） | REQ-F9-01 | 1 |
 | TC-MAN-30 | 手動（β） | REQ-F9-02, REQ-F9-05, REQ-F9-07 | 3 |
 | TC-MAN-31 | 手動（β） | REQ-F8-01, REQ-F8-08, REQ-F8-09 | 3 |
-| TC-MAN-32 | 手動 | REQ-7-10, REQ-7-11, REQ-7-13, REQ-7-14, REQ-F7-05 | 5 |
+| TC-MAN-32 | 手動 | REQ-7-01, REQ-7-10, REQ-7-11, REQ-7-13, REQ-7-14, REQ-F7-05 | 6 |
 | TC-MAN-33 | 手動 | REQ-2-01, REQ-7-06, REQ-F5-01 | 3 |
 | TC-MAN-34 | 手動（β） | REQ-2-04 | 1 |
 
@@ -696,17 +696,17 @@
 | TC-STK-03 | REQ-F4-10, REQ-F5-12 | features/stuckDraft `selectEligibleTickets` | 前日の daily md：`stuckDraft: A`。前々日：`stuckDraft: B`。3日前：`stuckDraft: E`。runCopilot スタブ | A・B・E（いずれも 2.5h）。(a) 前日・前々日・3日前の daily md を渡す (b) 前日の daily md がない（前々日・3日前だけ） (c) (a) に加え、当日の daily md に `stuckDraft: E` | 呼ぶ | (a) E だけが残る（直近2日分で根拠になったキーを除き、3日前は見ない） (b) A と E が残る（前日がなくても3日前にはさかのぼらない。設計 4.6.1・D-30） (c) 0件（当日に表示済みのキーも除く。要件の条件とは別の設計判断）。判定はローカルの md だけで行い、runCopilot の入力に過去の daily md が入らない | 自動 |
 | TC-STK-04 | REQ-F5-08, REQ-F5-09, REQ-F5-12, REQ-F7-04, REQ-6.1-04 | features/stuckDraft `buildStuckInput` | 渡す worklog には、テスト用に `spentHours: 40`（チケット全体の累計）と `otherHours: 5` を足しておく | PROJ-123（要約・3.0h・見積もり 2.0h） | 呼ぶ | 出力は `- PROJ-123 \| 要約: 〇〇の実装 \| 当日の作業時間: 3.0h \| 見積もり: 2.0h` だけ。`40`・`5`・目標名・なぜ・目印・回答の文字列を含まない | 自動 |
 | TC-STK-05 | REQ-F4-09, REQ-F4-10, REQ-F4-11, REQ-F4-12, REQ-3.3-04, REQ-3.1-P4 | features/stuckDraft `validateStuckDraft` | 対象キー `["PROJ-123"]` | (a) `PROJ-123 に当日 3.0h の作業時間を記録（見積もり 2.0h）` (b) キーのない1行 (c) `PROJ-999 …` (d) 3行 (e) `PROJ-123 で難航` (f) `PROJ-123 が遅れている` | 呼ぶ | (a) `{ok:true, keys:["PROJ-123"]}` (b)〜(f) `{ok:false}` | 自動 |
-| TC-STK-06 | REQ-F4-09, REQ-F4-13, REQ-6.2-03, REQ-6.3-05 | features/stuckDraft `startStuckDraft` | runCopilot スタブはすぐには解決しない | 対象1件 | 呼ぶと同時に戻り値を受け取り、`cancel()` を呼んでから、スタブを解決させる | `startStuckDraft` は待たずに `{promise, cancel}` を返す。`deps.startCopilot` の cancel が1回呼ばれる（打ち切りが子プロセスの側まで伝わる。設計 8.1）。cancel の後、promise は null で解決し、後からスタブが解決しても値は変わらない。例外は出ない | 自動 |
+| TC-STK-06 | REQ-F4-09, REQ-F4-13, REQ-6.2-03, REQ-6.3-05 | features/stuckDraft `startStuckDraft` | runCopilot スタブはすぐには解決しない | 対象1件 | 呼ぶと同時に戻り値を受け取り、`cancel()` を呼んでから、スタブを解決させる。(b) `deps.startCopilot` を本物の `copilotRunner.startCopilot`（偽の spawn。子プロセスは自分では終わらず、`kill` されたときだけ終了イベントを出す）にして、起動後に `cancel()` を呼ぶ | `startStuckDraft` は待たずに `{promise, cancel}` を返す。`deps.startCopilot` の cancel が1回呼ばれる（設計 8.1）。cancel の後、promise は null で解決し、後からスタブが解決しても値は変わらない。例外は出ない (b) cancel で子プロセスの終了処理（`kill`）が呼ばれ、子プロセスの終了イベント（`close`。終了コードなし・シグナルあり）が出る。promise は null、作業フォルダが消える（打ち切りが子プロセスの終了まで届く。設計 4.2「同時実行」） | 自動 |
 | TC-STK-07 | REQ-6.2-03 | features/stuckDraft `startStuckDraft` | enabled false | 対象1件 | 呼ぶ | promise は null。spawn は0回（runCopilot は disabled を返す）。ほかの処理（`submitEvening`）は通常どおり動く | 自動 |
 
 #### 2.2.7 features：日次生成・スケジューラ（DGN・SCH）
 
 | ID | 要件ID | 対象 | 前提条件 | 入力 | 手順 | 期待結果 | 種別 |
 |---|---|---|---|---|---|---|---|
-| TC-DGN-01 | REQ-F5-10, REQ-F5-11, REQ-F5-12, REQ-F7-04, REQ-6.1-04 | features/dailyGenerate `buildDailyInput` | 標準データ。raw：ハイライト `PROJ-123 〇〇の実装`、詰まり `PROJ-123 は見積もり 2.0h に対し 3.0h かかった`（出所 本人）。明日の一手あり。過去の daily md あり | raw、goals、worklogs | 呼ぶ | `inputText` に G1 の ID・名前・目印、PROJ-123 のキー・要約・`1.5h` 形式の時間、ハイライト、詰まりの原文（`2.0h`・`3.0h` を含む）がある。なぜ（`手戻りを減らしたいから`）、`見積もり:` の欄、過去の daily md の内容、他人の情報がない | 自動 |
+| TC-DGN-01 | REQ-F5-10, REQ-F5-11, REQ-F5-12, REQ-F7-04, REQ-6.1-04 | features/dailyGenerate `buildDailyInput` | 標準データ。raw：ハイライト `PROJ-123 〇〇の実装`、詰まり `PROJ-123 は見積もり 2.0h に対し 3.0h かかった`（出所 本人）。明日の一手あり。過去の daily md あり | raw、goals、worklogs | 呼ぶ | `inputText` に G1 の ID・名前・目印、PROJ-123 のキー・要約・`1.5h` 形式の時間、ハイライト、詰まりの原文（`2.0h`・`3.0h` を含む）がある。なぜ（`手戻りを減らしたいから`）、`見積もり:` の欄、過去の daily md の内容、他人の情報がない。(b) 詰まりが「仮案そのまま」の文（`2.5h`・`1.5h` を含む）のときも、その文が数値ごと入る（要件 F4 の入力・F5・6.1。設計 D-27）。`見積もり:` の欄はない | 自動 |
 | TC-DGN-02 | REQ-F4-19 | features/dailyGenerate `buildDailyInput` | ハイライトなし、詰まり（出所 本人）あり | raw、goals、worklogs | 呼ぶ | `targetGoalIds` は空。`inputText` に前進を書く目標がない | 自動 |
 | TC-DGN-03 | REQ-F4-19, REQ-3.1-P1, REQ-5.3-06 | features/dailyGenerate `composeDaily` | ハイライトは G1 にだけ紐付く。G2 は worklog だけ | generatedParts `{progressByGoal:{G1:"P"}, learnings:[]}` | 呼ぶ | G1 だけに `- 前進: P`。G2 には `- 関連作業:` だけで、前進の行がない | 自動 |
-| TC-DGN-04 | REQ-F4-17, REQ-F4-18 | features/dailyGenerate `buildDailyInput`, `composeDaily` | (a) 詰まり＝仮案の文 `S`（出所 仮案そのまま） (b) 詰まり＝2行の仮案（出所 仮案そのまま） | raw、AI の learnings なし | 入力を作ってから組み立てる。(b) は保存して読み直す | (a) `inputText` に S がない（AI に言い換えさせない）。`learnings` は `[S]` で、文字が一致する (b) `learnings` は1行ずつの2件。読み直すと、生データの2行の原文と出所、今日分かったことの2件が元に戻る（設計 D-55） | 自動 |
+| TC-DGN-04 | REQ-F4-17, REQ-F4-18 | features/dailyGenerate `buildDailyInput`, `composeDaily`, `submitEvening`・`generateDaily` | (a) 詰まり＝仮案の文 `S`（出所 仮案そのまま） (b) 詰まり＝2行の仮案（出所 仮案そのまま） (c) 当日のファイルなし。Copilot 有効で、runCopilot は G1 の前進 P を返す | raw、AI の learnings なし。(c) は夕の answers（ハイライト HL、詰まり S（出所 仮案そのまま）） | 入力を作ってから組み立てる。(b) は保存して読み直す。(c) は夕の記録を流す | (a) `inputText` の `## 詰まりの回答（仮案をそのまま使用。言い換えない）` の下に S があり、`## 詰まりの回答` は `- なし`、`aiStuck` は空（回答として渡すが言い換えさせない。設計 4.5.2・D-27）。「仮案そのまま」だけでハイライトのない日は `null`（Copilot を呼ばない。4.5.1）。`learnings` は `[S]` で、文字が一致する (b) `learnings` は1行ずつの2件。読み直すと、生データの2行の原文と出所、今日分かったことの2件が元に戻る（設計 D-55） (c) 生成に合格し（`generated: true`）、「今日分かったこと」は `[S]` の1件だけ（原文は 5.2.5 手順3で一度だけ写し、合格後に足し直さない。設計 4.5.5） | 自動 |
 | TC-DGN-05 | REQ-F4-17 | features/dailyGenerate `buildDailyInput`, `validateDailyOutput`, `composeDaily` | 詰まり（出所 本人／仮案を修正 の2パターン） | AI の出力 `## 今日分かったこと\n- L` | 入力を作り、検証して組み立てる | `aiStuck` に詰まりが入る。`learnings` は `[L]`（言い換えた文） | 自動 |
 | TC-DGN-06 | REQ-F4-17, REQ-5.3-08 | features/dailyGenerate `composeDaily` → `serializeDaily` | 詰まりなし | AI の出力に前進だけ | 組み立てて文字列にする | `## 今日分かったこと` の節がない | 自動 |
 | TC-DGN-07 | REQ-3.3-01, REQ-3.3-04, REQ-3.1-P4 | features/dailyGenerate `validateDailyOutput` | targetGoalIds `["G1"]`、allowedKeys `["PROJ-123"]`、aiStuckCount 1 | (a) 正しい出力 (b) `PROJ-999` を含む (c) `### G3` を含む (d) G1 の前進がない (e) `あなたは` を含む (f) `遅れ` を含む | 呼ぶ | (a) ok (b)〜(f) `{ok:false}` | 自動 |
@@ -716,11 +716,11 @@
 | TC-DGN-11 | REQ-F4-21, REQ-5.3-13 | features/dailyGenerate `generateDaily`（再生成） | TC-DGN-09 (a) の後のファイル。runCopilot を成功に切り替える | date＝当日、worklogs null（Jira 不通） | 呼ぶ | ファイルの生データを入力にして生成し、`generated: true` になる。生データと明日の一手の行は変わらない | 自動 |
 | TC-DGN-12 | REQ-F4-21, REQ-6.3-04 | features/dailyGenerate `submitEvening` → `generateDaily` | runCopilot スタブは呼ばれた時点で fs の書き込み記録を取っておく | answers | 順に呼ぶ | runCopilot が呼ばれた時点で、daily md の書き込みが1回済んでいる（生成を待たずにテンプレートを保存している）。生成の途中で止めても、そのファイルが残る | 自動 |
 | TC-DGN-13 | REQ-F7-02, REQ-F1-06, REQ-3.1-P6, REQ-7-08 | features/dailyGenerate `submitEvening` → `generateDaily` | 偽の Jira クライアントは呼び出しを記録する | 標準データ | 夕の一連の処理を流す | fs の書き込み先に goals.md・goals.draft.md がない。Jira の呼び出しは読み取りのメソッドだけ | 自動 |
-| TC-DGN-14 | REQ-5.3-14 | features/evening `mergeSession` → features/dailyGenerate `submitEvening`・`generateDaily` | 当日の daily md（`generated: true`）を本人が直接編集している：G1 の `- 前進:` の文と「今日分かったこと」の文を書き換え、PROJ-456 を目標外から G1 の節へ移し、`## メモ` 節を足した。1回目の詰まり S1 がある | 2回目の answers（ハイライトなし、詰まり S2（出所 本人）、if-then）。runCopilot は `## 今日分かったこと` の1行 L2 を返す。再生成なし | 夕の2回目を流す | `## メモ` 節、本人が書き換えた `- 前進:` の文、G1 の `- 関連作業: PROJ-123（3.0h）, PROJ-456（0.5h）`（本人が移した置き場所）が残る。新しい PROJ-200 は G2 の節として足される。「今日分かったこと」は本人の文の後ろに L2 が足される。runCopilot の入力は S2 だけで、S1・本人が直した文を含まない（要件 5.3「次回の読み込み時に従う」、設計 2.4.4・D-16） | 自動 |
-| TC-DGN-15 | REQ-6.1-01, REQ-F7-01 | features/dailyGenerate、features/morning `commitMorning`、features/goalsImport | fs は書き込み先を記録する。(b) では dataDir への `writeText` が例外を投げる | 朝の確定（`commitMorning`）・夕の一連・F1 の下書き作成 | 各処理を流す | (a) 目標と日次実績の内容（goals・daily）の書き込み先がすべて dataDir の配下 (b) 保存に失敗すると、夕は `savedTo: null`、朝は `{ok:false}` を返し、目標と日次実績の内容を dataDir の外に書かない。ログにも内容を書かない（設計 E15） | 自動 |
-| TC-SCH-01 | REQ-F2-01 | features/scheduler `shouldNotifyMorning` | 当日 08:30（(c) は 18:00）、`morning.notify true` | (a) `morningNotifiedDate null`、trigger startup (b) `morningNotifiedDate` が当日、trigger unlock (c) 18:00（`showAfter` 以降）に、その日最初の unlock。続けて通知済みの状態で unlock | 呼ぶ | (a) true (b) false（1日1回） (c) 最初は true（時刻では打ち切らない。設計 5.1.1・D-37）、通知済みなら false | 自動 |
+| TC-DGN-14 | REQ-5.3-14 | features/evening `mergeSession` → features/dailyGenerate `submitEvening`・`generateDaily` | 当日の daily md（`generated: true`）を本人が直接編集している：G1 の `- 前進:` の文と「今日分かったこと」の文を書き換え、PROJ-456 を目標外から G1 の節へ移し、`## メモ` 節を足した。1回目の詰まり S1 がある | 2回目の answers（ハイライトなし、詰まり S2（出所 本人）、if-then）。runCopilot は `## 今日分かったこと` の1行 L2 を返す。再生成なし | 夕の2回目を流す | `## メモ` 節、本人が書き換えた `- 前進:` の文、G1 の `- 関連作業: PROJ-123（3.0h）, PROJ-456（0.5h）`（本人が移した置き場所）が残る。新しい PROJ-200 は G2 の節として足される。「今日分かったこと」は本人の文の後ろに L2 が足される。runCopilot の入力は S2 だけで、S1・本人が直した文を含まない（要件 5.3「次回の読み込み時に従う」、設計 2.4.4・D-16）。(b) 前回の生成が済んでいない日（`generated: false`。S1 の言い換えと G1 の前進が残っている）に本人が「今日分かったこと」を書いた状態で、2回目（詰まり S2）を流す：Copilot 無効なら本人の行がそのまま残り `generated: false`。有効（前進 P と L1・L2 を返す）なら本人の行の後ろに L1・L2 が足され、入力に S1・S2 があり本人の行はない。どちらも本人の行は消えない | 自動 |
+| TC-DGN-15 | REQ-6.1-01, REQ-F7-01 | features/dailyGenerate、features/morning `commitMorning`、features/goalsImport | fs は書き込み先を記録する。(b) では dataDir への `writeText` が例外を投げる | 朝の確定（`commitMorning`）・夕の一連・F1 の下書き作成 | 各処理を流す | (a) 目標と日次実績の内容（goals・daily）の書き込み先がすべて dataDir の配下 (b) 保存に失敗すると、夕は `savedTo: null`・`needsAi: false`（生成に進まない。設計 5.2.5・D-49）、朝は `{ok:false}` を返し、目標と日次実績の内容を dataDir の外に書かない。ログにも内容を書かない（設計 E15） | 自動 |
+| TC-SCH-01 | REQ-F2-01 | features/scheduler `shouldNotifyMorning` | 当日 08:30（(c) は 18:00）、`morning.notify true` | (a) `morningNotifiedDate null`、trigger startup (b) `morningNotifiedDate` が当日、trigger unlock (c) 18:00（`showAfter` 以降）に、その日最初の unlock。続けて通知済みの状態で unlock (d) `morningNotifiedDate` が前日。PC を操作しないまま日付をまたいだ：trigger tick で 00:00（アイドル 3600秒）、07:40（アイドル 30000秒）、07:41（アイドル 5秒） | 呼ぶ | (a) true (b) false（1日1回） (c) 最初は true（時刻では打ち切らない。設計 5.1.1・D-37）、通知済みなら false (d) アイドルの間は false、操作があった 07:41 の tick で true（日付の変わり目にアイドルでも、その後の最初の操作で拾う） | 自動 |
 | TC-SCH-02 | REQ-F2-01, REQ-5.4-06 | features/scheduler `shouldNotifyMorning` | `morning.notify false` | `morningNotifiedDate null`、trigger startup | 呼ぶ | false | 自動 |
-| TC-SCH-03 | REQ-F3-02 | jtt/stopEvents `shouldCheckEvening`、features/scheduler `shouldNotifyMorning` | 当日 10:00〜16:59 の各時刻。朝の通知は済み | 当日の停止イベントあり | 1分ごとの判定を時刻ごとに呼ぶ | `shouldCheckEvening` は常に false（停止通知を読まず、夕も出さない）。`shouldNotifyMorning` も常に false | 自動 |
+| TC-SCH-03 | REQ-F3-02 | jtt/stopEvents `shouldCheckEvening`、features/scheduler `shouldNotifyMorning` | 当日 10:00〜16:59 の各時刻。朝の通知は済み | 当日の停止イベントあり | 1分ごとの判定（`shouldNotifyMorning` は trigger tick）を時刻ごとに呼ぶ | `shouldCheckEvening` は常に false（停止通知を読まず、夕も出さない）。`shouldNotifyMorning` も常に false | 自動 |
 
 #### 2.2.8 features：β（WAD・PRP）
 
@@ -753,7 +753,7 @@
 | TC-STA-05 | REQ-F2-07, REQ-6.3-03 | src/features/morning.js、stalled.js と、そこから require をたどって届くモジュール | なし | ファイルの内容 | require を相対パスでたどり、届いたモジュールを調べる | 届いたモジュールに copilot/copilotRunner と `child_process` がなく、runCopilot・startCopilot の名前も出てこない（IPC の `morning:*` は features/morning を呼ぶだけ。IPC の登録の書き方には依存しない） | 自動 |
 | TC-STA-06 | REQ-F5-01, REQ-2-01 | src/** | なし | ファイルの内容 | `child_process` の require を探す | `child_process` を require するのは copilot/copilotRunner.js だけ（main プロセスの側）。renderer と preload にはない | 自動 |
 | TC-STA-07 | REQ-F7-03, REQ-7-04, REQ-5.4-11 | src/** | なし | ファイルの内容 | 文字列を探す | `TimeTracker`・`ttax`（大文字小文字を区別しない）がない（接続設定のどの項目を読むかは TC-CON-01 で振る舞いを確かめる。プロパティ名の書き方は固定しない） | 自動 |
-| TC-STA-08 | REQ-7-01, REQ-7-11, REQ-7-14, REQ-F7-05, REQ-F8-08 | src/main/tray.js、src/main/ipc.js | α のビルド設定 | ファイルの内容 | メニュー項目と IPC チャネル名を抜き出す | メニューの文言は設計 1.5 の項目（β の2項目を含む）だけで、α の項目がそろっている。「共有」「エクスポート」「ランキング」「比較」「設定画面」に当たる項目・チャネルがない。「config.json を開く」がある。α のビルドに `report:*`・`weekly:*` のチャネルがない（α のメニューに β の項目が出ないことは TC-MAN-32 で確かめる） | 自動 |
+| TC-STA-08 | REQ-7-01, REQ-7-11, REQ-7-14, REQ-F7-05, REQ-F8-08 | src/main/tray.js と、src 全体のコード（IPC のチャネル名はどのファイルに置いてもよい） | なし | ファイルの内容 | メニュー項目と、チャネル名の形（`<小文字>:<英字>`。`node:` のモジュール指定は除く）の文字列を抜き出す | メニューの文言は設計 1.5 の項目（β の2項目を含む）だけで、α の項目がそろっている。「共有」「エクスポート」「ランキング」「比較」「設定画面」に当たる項目・チャネルがない。「config.json を開く」がある（α のメニュー・チャネルに β の項目が出ないことは、書き方に依存しないよう TC-MAN-32 で確かめる） | 自動 |
 | TC-STA-09 | REQ-3.2-01 | src/**、src/copilot/defaults/** | なし | ファイルの内容（コメントを含む） | 文字列を探す | `ホーソン`・`ツァイガルニク`・`ザイガルニク`・`成長マインドセット`・`20秒ルール`・`フレッシュスタート`・`社会的証明`・`パブリックコミットメント` がない | 自動 |
 
 ### 2.3 手動テスト
@@ -1083,8 +1083,8 @@
 | 種別 | 手動（β） |
 | 前提条件 | `enabled: true`、`betaApproved.weeklyAdvice: true`、`beta.weeklyAdvice.day: "fri"`。記録用ラッパーが候補を返す |
 | 入力 | なし |
-| 手順 | 1. 金曜日（直近7日に記録が3日以上）に夕を記録し、結果画面の末尾を確かめる。<br>2. 木曜日に夕を記録する。<br>3. 金曜日で、直近7日の記録が2日だけの状態で夕を記録する。<br>4. 木曜日に、トレイの「来週の候補」を押す。<br>5. `day: "thu"` に変えて、木曜日に夕を記録する。<br>6. 1 と同じ金曜日に、トレイの「夕の記録」から夕を開き直して記録する。 |
-| 期待結果（合格条件） | 1：「来週の候補（AI 案・任意）」が1行だけ出る。2・3：出ず、通知やポップアップもない。4：F9 の画面が開く。5：出る。6：導線は出ない（週1回。設計 4.9.2・D-56） |
+| 手順 | 1. 金曜日（直近7日に記録が3日以上）に夕を記録し、結果画面の末尾を確かめる。<br>2. 木曜日に夕を記録する。<br>3. 金曜日で、直近7日の記録が2日だけの状態で夕を記録する。<br>4. 木曜日に、トレイの「来週の候補」を押す。<br>5. 導線をまだ出していない週に、`day: "thu"` に変えて、木曜日に夕を記録する。<br>6. 1 と同じ金曜日に、トレイの「夕の記録」から夕を開き直して記録する。<br>7. 1 の後、同じ週のうちに `day: "sat"` に変えて、土曜日に夕を記録する。 |
+| 期待結果（合格条件） | 1：「来週の候補（AI 案・任意）」が1行だけ出る。2・3：出ず、通知やポップアップもない。4：F9 の画面が開く。5：出る。6・7：導線は出ない（週1回。同じ ISO 週に出した後は、曜日を変えても出さない。設計 4.9.2・D-56） |
 
 #### TC-MAN-30 （β）F9 の画面と採否
 
@@ -1112,12 +1112,12 @@
 
 | 項目 | 内容 |
 |---|---|
-| 要件ID | REQ-7-10, REQ-7-11, REQ-7-13, REQ-7-14, REQ-F7-05 |
+| 要件ID | REQ-7-01, REQ-7-10, REQ-7-11, REQ-7-13, REQ-7-14, REQ-F7-05 |
 | 種別 | 手動 |
 | 前提条件 | α 版 |
 | 入力 | なし |
-| 手順 | 1. トレイのメニューのすべての項目と、そこから開くすべての画面を開く。<br>2. 画面ごとに、ボタン・入力欄・メニューを書き出す。 |
-| 期待結果（合格条件） | 日次実績をアプリ内で編集するエディタがない（「md を開く」は外部のエディタを開くだけ。結果画面の「前の日」「次の日」は表示の切り替えだけ）。設定画面がなく、トレイに「config.json を開く」がある。α 版のトレイに「期間レポート」「来週の候補」がない。共有・比較・ランキング・チーム向けの表示がない。ストレス対策や気分の記録などのメンタル機能がない |
+| 手順 | 1. トレイのメニューのすべての項目と、そこから開くすべての画面を開く。<br>2. 画面ごとに、ボタン・入力欄・メニューを書き出す。<br>3. 夕を記録して結果画面の末尾を確かめる（設定曜日を当日にした状態でも）。 |
+| 期待結果（合格条件） | 日次実績をアプリ内で編集するエディタがない（「md を開く」は外部のエディタを開くだけ。結果画面の「前の日」「次の日」は表示の切り替えだけ）。設定画面がなく、トレイに「config.json を開く」がある。α 版のトレイに「期間レポート」「来週の候補」がなく、結果画面に F9 の導線も出ない（週次・月次レポートや週次の提案を α で出さない）。共有・比較・ランキング・チーム向けの表示がない。ストレス対策や気分の記録などのメンタル機能がない |
 
 #### TC-MAN-33 別プロセスで動き、JTT 本体に同梱しない
 
@@ -1150,14 +1150,14 @@
 | # | 要件（節） | 詳細設計（節・決定） | 食い違いの内容（改訂前） | 状態（改訂後の設計） | 影響する TC |
 |---|---|---|---|---|---|
 | 1 | 3.3「Copilot に渡すプロンプトにも同じルールを書く」、F5「3.3 の文面ルールを必ず含める」 | 4.3 既定の `_rules.md` | `_rules.md` に、3.3 の「止まっている目標は事実だけを示す。理由は問わない」が入っていなかった | **解消済み（R-01）**。既定の `_rules.md` に1行足し、本人が編集して必須の4行が欠けても組み立て時に補う（4.3・D-54） | TC-PRM-02 |
-| 2 | 5.3 `generated: true # Copilot 生成に成功したか`、6.2「Copilot 無効化中：上と同じくテンプレートのまま保存」 | 2.4.2・4.5.1（D-11） | AI に書かせる内容がない日は、Copilot を呼ばずに `generated: true` としていた（無効化中でも true） | **解消済み（R-02）**。Copilot の生成に成功したときだけ true。「再生成」は AI に書かせる内容が残っている日だけに出す（2.4.2・4.5.1・5.2.4・D-11） | TC-DGN-09, TC-DGN-10 |
-| 3 | 5.3「本人がファイルを直接編集してもよい。アプリは次回の読み込み時に従う」、F4「AI の要約は…本人が直接直せるようにする」 | 2.4.3・2.4.4（D-16） | 夕の2回目と再生成で「実績（目標別）」と「今日分かったこと」を生データから作り直し、本人の変更が置き換わっていた | **解消済み（R-03）**。夕の2回目は本人が直した前進・今日分かったこと・紐付けを残し、新しい回答の分だけを足す。再生成で置き換わる範囲を明記した（2.4.4・D-16） | TC-DGN-14 |
-| 4 | 6.1「目標と日次実績は dataDir のローカル md にだけ保存する」 | 6章 E15、2.1 `unsaved/` | 保存に失敗したとき、userData の `unsaved/` に退避していた | **解消済み（R-04）**。退避をやめ、保存失敗時の IPC の戻り値と表示を朝・夕でそろえた。朝の保存も `commitMorning` を通す（1.6・2.1・5.0・5.1.6・E15） | TC-DGN-15, TC-MOR-06 |
+| 2 | 5.3 `generated: true # Copilot 生成に成功したか`、6.2「Copilot 無効化中：上と同じくテンプレートのまま保存」 | 2.4.2・4.5.1（D-11） | AI に書かせる内容がない日は、Copilot を呼ばずに `generated: true` としていた（無効化中でも true） | **解消済み（R-02）**。Copilot の生成に成功したときだけ true。「再生成」は AI に書かせる内容が残っている日だけに出す（2.4.2・4.5.1・5.2.4・D-11）。再確認：AI に書かせる内容がないセッションは前の値のままとする扱いを 4.5.5 にもそろえた | TC-DGN-09, TC-DGN-10 |
+| 3 | 5.3「本人がファイルを直接編集してもよい。アプリは次回の読み込み時に従う」、F4「AI の要約は…本人が直接直せるようにする」 | 2.4.3・2.4.4（D-16） | 夕の2回目と再生成で「実績（目標別）」と「今日分かったこと」を生データから作り直し、本人の変更が置き換わっていた | **解消済み（R-03）**。夕の2回目は本人が直した前進・今日分かったこと・紐付けを残し、新しい回答の分だけを足す。再生成で置き換わる範囲を明記した（2.4.4・D-16）。再確認：前回の生成が済んでいない日も既存の行を消さず、言い換えの範囲を生データの詰まり全部に広げて足す | TC-DGN-14 |
+| 4 | 6.1「目標と日次実績は dataDir のローカル md にだけ保存する」 | 6章 E15、2.1 `unsaved/` | 保存に失敗したとき、userData の `unsaved/` に退避していた | **解消済み（R-04）**。退避をやめ、保存失敗時の IPC の戻り値と表示を朝・夕でそろえた。朝の保存も `commitMorning` を通す（1.6・2.1・5.0・5.1.6・E15）。再確認：夕はテンプレートの保存に失敗したら `needsAi: false` で生成に進まない（5.2.5・D-49） | TC-DGN-15, TC-MOR-06 |
 | 5 | F8「『〜を達成した』『〜が不足している』などの評価語は AI が書かない」、F9「『あなたは〜が足りない』『〜すべき』などの評価・指示の言い回しを使わない」 | 4.8 禁止語（D-33）、4.9.1・4.9.2 の検証 | F8 の評価語と F9 の「足りない」を検証で弾いていなかった | **解消済み（R-05）**。β の出力に評価・指示の言い回し（`達成し` `達成率` `達成度` `不足して` `足りない` `すべき`）を禁止語として足した。事実の記述（％・「不足分」）は弾かない（4.8・D-33） | TC-PRP-04, TC-WAD-02 |
 | 6 | F2 入力「前日の daily md」、表示「①昨日の前進」「②昨日決めた if-then」 | 5.1.2（D-38） | 「当日から7日以内にある最も新しい daily md」を使い、見出しを「前回の前進」にしていた | **解消済み（R-06）**。前日の daily md だけを使い、なければさかのぼらない。見出しは「昨日の前進」「昨日決めた if-then」（5.0・5.1.2・D-38） | TC-MOR-02, TC-MAN-01 |
 | 7 | F4 ②「直近2日分の daily md で同じチケットを根拠に仮案を出している」日は出さない | 4.6.1（D-30） | 「当日より前にある daily md のうち新しい2つ」を見ており、記録のない日をはさむとさかのぼっていた | **解消済み（R-07）**。前日・前々日の2日分だけを見る。当日の再表示を避ける確認は、要件の条件とは別の設計判断として分けた（4.6.1・D-30） | TC-STK-03 |
 | 8 | F2「config の日数（既定5営業日）記録がない目標を事実として1行で示す」 | 5.1.4（D-40）、2.3（D-10） | 使い始めて間もない時期は判定せず、paused の目標も外していた | **解消済み（R-08）**。使い始めの除外をやめた。paused の除外は要件 5.2 の状態欄を生かす設計として残し、範囲を明記した（5.1.4・D-40） | TC-STL-01 |
-| 9 | F2「その日最初の PC 操作時に通知を1回出す」 | 5.1.1（D-37） | `evening.showAfter` 以降は通知を出していなかった | **解消済み（R-09）**。時刻で打ち切らない。F3 の「日中の新しい通知」との関係（この1回は F2 の通知）を明記した（5.1.1・7.3・D-37） | TC-SCH-01, TC-MAN-02 |
+| 9 | F2「その日最初の PC 操作時に通知を1回出す」 | 5.1.1（D-37） | `evening.showAfter` 以降は通知を出していなかった | **解消済み（R-09）**。時刻で打ち切らない。F3 の「日中の新しい通知」との関係（この1回は F2 の通知）を明記した（5.1.1・7.3・D-37）。再確認：1分ごとの処理（trigger `tick`）はその日まだ通知していない間は毎分判定し、日付の変わり目にアイドルでもその後の最初の操作で拾う | TC-SCH-01, TC-MAN-02 |
 | 10 | F4「『直す』を選んだ場合と自由入力の場合は本人の文として言い換える」「出所（…／仮案を本人が修正）」 | 5.2.2（D-44） | 「直す」で文を変えなかった場合を「仮案そのまま」としていた | **解消済み（R-10）**。「直す」で空でない文を確定したら、同じ文でも「仮案を修正」（5.2.2・D-44） | TC-EVE-02 |
 | 11 | F4・6.2「生成に失敗したら…後から再生成できるようにする」、6.3「後で結果を見られる」 | 5.2.4（D-53） | 画面からの再生成と結果の確認が当日分だけだった | **解消済み（R-11）**。トレイ「記録を表示」と結果画面の「前の日」「次の日」で過去の日を見られ、失敗した日を再生成できる（1.5・1.6・5.2.4・D-53） | TC-MAN-16, TC-MAN-17 |
 | 12 | F2「書き換えた内容を当日の daily md に記録する」 | 5.1.6（D-41） | どの操作で書き換えが確定するかが統一されていなかった | **解消済み（R-12）**。「これで始める」を確定操作とし、候補0件でも書き換えは保存する（5.1.2・5.1.6・D-41） | TC-MOR-06, TC-MAN-03 |
@@ -1166,5 +1166,6 @@
 ### 3.1 不整合ではないが、テストの実装で気をつけること
 
 - テストのフレームワーク：設計 1.2 も Vitest に改めた（D-05）。
-- 設計 8.8 に、β の F9 の「候補の生成と導線の判定」（`loadWeeklyCandidates`）と「採否の保存」（`saveWeeklyDecision`）を載せた。F9 の曜日と「その日まだ導線を出していない」の条件は main 側の判定のため、手動（TC-MAN-29）で確かめる。
+- 設計 8.8 に、β の F9 の「候補の生成と導線の判定」（`loadWeeklyCandidates`）と「採否の保存」（`saveWeeklyDecision`）を載せた。F9 の曜日と「その週（ISO 週）にまだ導線を出していない」の条件は main 側の判定のため、手動（TC-MAN-29）で確かめる。
+- 再確認（codex-recheck-raw.txt）への対応で、自動ケースの件数は変えず、既存のケースに入力パターンを足した（TC-DGN-01・04・14・15、TC-SCH-01、TC-STK-06）。TC-STA-08 はチャネル名をファイルの場所に依存せずに拾う形にし、α に β のチャネルがないことは TC-MAN-32 で確かめる（REQ-7-01 を TC-MAN-32 にも紐付けた）。手動は TC-MAN-29（手順7）と TC-MAN-32（手順3）を直した。
 - 朝の画面の表示（`morning:load`・`morning:loadCandidates`）は main が features/morning の純粋関数を呼ぶだけで、`deps` を受け取る関数は保存の `commitMorning` だけ。Copilot を使わないことは、静的検査（TC-STA-05）で import をたどって確かめる。

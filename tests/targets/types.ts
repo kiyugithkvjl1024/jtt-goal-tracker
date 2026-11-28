@@ -144,7 +144,6 @@ export interface Paths {
   configFile: string;
   stateFile: string;
   logFile: string;
-  unsavedDir: string;
   dataDir: string;
   goalsFile: string;
   goalsDraftFile: string;
@@ -162,6 +161,8 @@ export interface Paths {
 export interface AppState {
   morningNotifiedDate: string | null;
   eveningAutoShownDate: string | null;
+  /** （β）F9 の導線を出した日（設計 2.6・D-56）。α では書かない */
+  weeklyEntryShownDate?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -263,6 +264,8 @@ export interface Deps {
   /** 失敗時は JiraError / JiraConfigError を投げる */
   openJira: () => Promise<ReadOnlyJira>;
   runCopilot: (req: CopilotRequest) => Promise<CopilotResult>;
+  /** 打ち切れる呼び出し（copilotRunner.startCopilot を包む）。cancel で子プロセスも終了させる（設計 8.1） */
+  startCopilot: (req: CopilotRequest) => { promise: Promise<CopilotResult>; cancel(): void };
   log: { write(event: string, fields: Record<string, unknown>): void };
 }
 

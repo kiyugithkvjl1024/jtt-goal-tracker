@@ -19,6 +19,8 @@ const ORIGIN_TO_LABEL: Record<StuckOrigin, string> = { self: '本人', draftAsIs
 const LABEL_TO_ORIGIN: Record<string, StuckOrigin> = { 本人: 'self', 仮案そのまま: 'draftAsIs', 仮案を修正: 'draftEdited' };
 
 const WORK_ITEM = /([A-Z][A-Z0-9]+-\d+)（(\d+(?:\.\d+)?)h）/g;
+/** 詰まりの行（または続き行）の末尾の出所 */
+const STUCK_END = /^(.*) （出所: (本人|仮案そのまま|仮案を修正)）$/;
 
 function parseWorkItems(text: string): WorkItem[] {
   return [...text.matchAll(WORK_ITEM)].map((m) => ({ key: m[1], hours: Number(m[2]) }));
@@ -104,16 +106,32 @@ export function parseDaily(text: string, dateFromFileName: string): DailyDoc {
           if (m) doc.ifThens.push(m[1]);
         }
         break;
-      case SEC.raw:
+      case SEC.raw: {
+        // 2行以上の詰まり：2行目以降は2スペース字下げの続き行で、出所は最後の行に付く（D-55）
+        let pending: string[] | null = null;
         for (const l of lines) {
+          if (pending) {
+            const c = /^ {2}(.*)$/.exec(l);
+            if (c) {
+              const end = STUCK_END.exec(c[1]);
+              if (end) {
+                doc.raw.stuck.push({ text: [...pending, end[1]].join('\n'), origin: LABEL_TO_ORIGIN[end[2]] });
+                pending = null;
+              } else pending.push(c[1]);
+              continue;
+            }
+            pending = null; // 出所のない詰まりは読まない（書式の外）
+          }
           let m = /^- ハイライト: (.*?)(?: （目標: (G\d+)）)?$/.exec(l);
           if (m) {
             doc.raw.highlights.push({ text: m[1], goalId: m[2] ?? null });
             continue;
           }
-          m = /^- 詰まり: (.*) （出所: (本人|仮案そのまま|仮案を修正)）$/.exec(l);
+          m = /^- 詰まり: (.*)$/.exec(l);
           if (m) {
-            doc.raw.stuck.push({ text: m[1], origin: LABEL_TO_ORIGIN[m[2]] });
+            const end = STUCK_END.exec(m[1]);
+            if (end) doc.raw.stuck.push({ text: end[1], origin: LABEL_TO_ORIGIN[end[2]] });
+            else pending = [m[1]];
             continue;
           }
           m = /^- worklog:\s*(.*)$/.exec(l);
@@ -126,6 +144,7 @@ export function parseDaily(text: string, dateFromFileName: string): DailyDoc {
           }
         }
         break;
+      }
       default: {
         // 本人が足した節は内容を変えずに残す（D-15）
         const ls = [...s.lines];
@@ -167,7 +186,12 @@ export function serializeDaily(doc: DailyDoc): string {
 
   const raw: string[] = [];
   for (const h of doc.raw.highlights) raw.push(`- ハイライト: ${h.text}${h.goalId ? ` （目標: ${h.goalId}）` : ''}`);
-  for (const s of doc.raw.stuck) raw.push(`- 詰まり: ${s.text} （出所: ${ORIGIN_TO_LABEL[s.origin]}）`);
+  for (const s of doc.raw.stuck) {
+    // 2行以上は続き行を2スペース字下げにし、出所を最後の行に付ける（D-55）
+    const ls = s.text.split('\n');
+    ls[ls.length - 1] += ` （出所: ${ORIGIN_TO_LABEL[s.origin]}）`;
+    raw.push(`- 詰まり: ${ls[0]}`, ...ls.slice(1).map((l) => `  ${l}`));
+  }
   if (doc.raw.worklog.length) {
     raw.push(`- worklog: ${doc.raw.worklog.map((w) => `${w.key} ${formatHours(w.hours)}`).join(' / ')}`);
   }

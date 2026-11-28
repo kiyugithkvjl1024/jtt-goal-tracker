@@ -7,12 +7,11 @@
  * - APP_ROOT/package.json … アプリの package.json の代役（mocks/app/package.json）
  * 各検査は、検出器そのものが働くことも小さな例で確かめている（例：赤を含む CSS を検出できる）。
  */
-import { extname } from 'node:path';
+import { extname, posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CODE_EXTS, lex, listSrc, readAppPackageJson, readModule, type SrcFile, userFacingText, valueImports } from '../helpers/staticScan';
 
 const code = () => listSrc('', CODE_EXTS);
-const BUILD_BETA = process.env.GT_BUILD === 'beta';
 
 // ---------------------------------------------------------------------------
 // 色（TC-STA-03）
@@ -116,24 +115,31 @@ describe('静的検査', () => {
     expect(lex("const s = '連続記録';").strings).toEqual(['連続記録']);
   });
 
+  // IPC の登録の書き方には依存しない（R-23）。朝の処理（features/morning・stalled。IPC の morning:* はこれを呼ぶだけ）から
+  // import をたどって届くモジュールに Copilot を起動するもの（copilot/copilotRunner・child_process）がなく、
+  // Copilot を呼ぶ名前も出てこないことを調べる（textRules のような文字列の検査部品は届いてよい）
   // TC-STA-05（REQ-F2-07, REQ-6.3-03）
-  it('TC-STA-05: 朝の処理（morning・stalled・IPC の morning:*）から Copilot を使わない', () => {
+  it('TC-STA-05: 朝の処理（morning・stalled とそこから読み込むモジュール）から Copilot を使わない', () => {
+    const reached = new Map<string, SrcFile>();
+    const visit = (relNoExt: string) => {
+      if (reached.has(relNoExt)) return;
+      const f = readModule(relNoExt);
+      if (!f) return;
+      reached.set(relNoExt, f);
+      for (const spec of valueImports(f.text).filter((m) => m.startsWith('.'))) {
+        visit(posix.join(posix.dirname(relNoExt), spec).replace(/\.(c|m)?[jt]s$/, ''));
+      }
+    };
     for (const name of ['features/morning', 'features/stalled']) {
-      const f = readModule(name);
-      expect(f, name).not.toBeNull();
-      expect(valueImports(f!.text).filter((m) => /copilot\//.test(m)), name).toEqual([]);
-      expect(lex(f!.text).code, name).not.toMatch(/\brunCopilot\b|\bstartCopilot\b/);
+      expect(readModule(name), name).not.toBeNull();
+      visit(name);
     }
-    const ipc = readModule('main/ipc');
-    expect(ipc).not.toBeNull();
-    const src = lex(ipc!.text).code;
-    const starts = [...src.matchAll(/handle\(\s*['"]morning:[A-Za-z]+['"]/g)].map((m) => m.index!);
-    expect(starts.length).toBeGreaterThan(0);
-    for (const s of starts) {
-      const next = src.slice(s + 1).search(/handle\(\s*['"]/);
-      const body = next < 0 ? src.slice(s) : src.slice(s, s + 1 + next);
-      expect(body).not.toMatch(/runCopilot|startCopilot|copilot/i);
+    expect([...reached.keys()].filter((k) => k === 'copilot/copilotRunner')).toEqual([]);
+    for (const [name, f] of reached) {
+      expect(valueImports(f.text).filter((m) => /^(node:)?child_process$/.test(m)), name).toEqual([]);
+      expect(lex(f.text).code, name).not.toMatch(/\brunCopilot\b|\bstartCopilot\b/);
     }
+    expect(reached.size).toBeGreaterThan(2); // import をたどれていること（検出器の確認）
   });
 
   // TC-STA-06（REQ-F5-01, REQ-2-01）
@@ -149,45 +155,36 @@ describe('静的検査', () => {
   });
 
   // TC-STA-07（REQ-F7-03, REQ-7-04, REQ-5.4-11）
-  it('TC-STA-07: 別製品（TimeTracker AX）の名前がなく、jiraConnection は接続設定の baseUrl・auth だけを扱う', () => {
-    for (const f of listSrc('')) expect(f.text, f.rel).not.toMatch(/timetracker|ttax/i);
-    const jc = readModule('jtt/jiraConnection');
-    expect(jc).not.toBeNull();
-    const body = lex(jc!.text)
-      .code.split('\n')
-      .filter((l) => !/^\s*(import|export\s+type|const _check|void _check)/.test(l))
-      .join('\n')
-      .replace(/(['"`])(?:\\.|(?!\1).)*\1/g, "''");
-    const props = [...new Set([...body.matchAll(/\.(\w+)/g)].map((m) => m[1]))];
-    expect(props.filter((p) => !['readJiraConnection', 'baseUrl', 'auth', 'exports'].includes(p))).toEqual([]);
+  // 接続設定のどの項目を読むかは共有モジュール（readJiraConnection）の責務で、TC-CON-01 で振る舞いを確かめる。
+  // ここではプロパティ名のような書き方を固定せず（R-23）、別製品の名前が出てこないことだけを調べる
+  it('TC-STA-07: 別製品（TimeTracker AX）の名前がソースに出てこない', () => {
+    const files = listSrc('');
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) expect(f.text, f.rel).not.toMatch(/timetracker|ttax/i);
+    expect(readModule('jtt/jiraConnection')).not.toBeNull();
   });
 
   // TC-STA-08（REQ-7-01, REQ-7-11, REQ-7-14, REQ-F7-05, REQ-F8-08）
-  it('TC-STA-08: トレイメニューと IPC は設計 1.5・1.6 の α の項目だけで、共有・エクスポート・ランキング・比較・設定画面がない', () => {
+  it('TC-STA-08: トレイメニューは設計 1.5 の項目だけで、メニューと IPC のチャネルに共有・エクスポート・ランキング・比較・設定画面がない', () => {
     const tray = readModule('main/tray');
-    const ipc = readModule('main/ipc');
     expect(tray).not.toBeNull();
-    expect(ipc).not.toBeNull();
     const labels = lex(tray!.text).strings.filter((s) => /[ぁ-んァ-ヶ一-龠]/.test(s));
-    const ALPHA = ['朝のブリーフィング', '夕の記録', '今日の記録を表示', '目標の取り込み', '記録フォルダを開く', 'config.json を開く', '終了'];
+    const ALPHA = ['朝のブリーフィング', '夕の記録', '記録を表示', '目標の取り込み', '記録フォルダを開く', 'config.json を開く', '終了'];
     const BETA = ['期間レポート', '来週の候補'];
     const NOTICE = 'config.json を読めないため既定の設定で動いています';
     expect(labels).toContain('config.json を開く');
     for (const a of ALPHA) expect(labels, a).toContain(a);
     expect(labels.filter((l) => ![...ALPHA, ...BETA, NOTICE].includes(l))).toEqual([]);
-    // β の項目は β のビルドだけで出す（α では beta の条件の中にだけ書かれていること）
-    if (!BUILD_BETA) {
-      for (const b of BETA) {
-        const i = tray!.text.indexOf(`'${b}'`) >= 0 ? tray!.text.indexOf(`'${b}'`) : tray!.text.indexOf(`"${b}"`);
-        if (i >= 0) expect(tray!.text.slice(Math.max(0, i - 300), i), b).toMatch(/\bif\s*\(\s*[\w.]*beta\b/i);
-      }
-    }
+    // α のビルドで β の項目・チャネルを出さないことは、書き方に依存しないよう手動（TC-MAN-32）で確かめる（R-23）
     const NG = /共有|エクスポート|ランキング|比較|設定画面|share|export|ranking|compare|settings/i;
     for (const l of labels) expect(l, l).not.toMatch(NG);
-    const channels = lex(ipc!.text).strings.filter((s) => /^[a-z]+:[A-Za-z]+$/.test(s));
-    expect(channels.length).toBeGreaterThan(0);
+    // IPC のチャネル名は、どのファイルに置かれていても拾う（定数を別モジュールに置いてもよい。再確認 R-23）。
+    // `node:fs` のようなモジュール指定は除く
+    const channels = code()
+      .flatMap((f) => lex(f.text).strings)
+      .filter((s) => /^[a-z]+:[A-Za-z]+$/.test(s) && !s.startsWith('node:'));
+    expect(channels.length).toBeGreaterThan(0); // 検出器の確認（チャネル名を拾えていること）
     for (const c of channels) expect(c, c).not.toMatch(NG);
-    if (!BUILD_BETA) expect(channels.filter((c) => /^(report|weekly):/.test(c))).toEqual([]);
   });
 
   // TC-STA-09（REQ-3.2-01）

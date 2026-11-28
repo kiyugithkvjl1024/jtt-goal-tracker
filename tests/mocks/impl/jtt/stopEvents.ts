@@ -51,7 +51,7 @@ export function shouldCheckEvening({
   return true;
 }
 
-/** 【設計にない関数】targets/proposed.ts を参照。ファイルがない・読めない場合は events [] */
+/** 設計 8.5 の readStopEvents（型は targets/proposed.ts）。ファイルがない・読めない場合は events [] */
 export async function readStopEvents(path: string, fs: Deps['fs']): Promise<{ events: StopEvent[]; skipped: number }> {
   try {
     const st = await fs.stat(path);

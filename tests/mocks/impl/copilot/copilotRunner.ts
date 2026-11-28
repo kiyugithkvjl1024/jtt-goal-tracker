@@ -8,20 +8,19 @@
  *
  * 本実装との違いが出やすい箇所
  * - タイムアウト時のプロセスツリーの終了：設計は win32 で `taskkill /pid <pid> /T /F`、それ以外は `process.kill(-pid)`。
- *   モックは child.kill('SIGKILL') だけを呼ぶ。テスト（TC-CPL-04）は child.kill が呼ばれることで「終了処理が呼ばれた」とみなすので、
+ *   モックは child.kill('SIGKILL') だけを呼ぶ。テスト（TC-CPL-04・TC-STK-06）は child.kill が呼ばれることで「終了処理が呼ばれた」とみなし、
+ *   偽の子プロセスは child.kill を受けたときだけ終了イベント（'exit'・'close'）を出す（TC-STK-06 はこれを待つ）ので、
  *   本実装でも child.kill を併せて呼ぶか、テストの確かめ方を本実装に合わせて直すこと。
  */
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, rm } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { CopilotRunnerDeps, CopilotRunnerModule } from '../../../targets/jtt-jira-copilot';
 import type { CopilotRequest, CopilotResult } from '../../../targets/types';
 import { isCopilotAllowed } from '../core/config';
 import { composePrompt } from './prompts';
-
-const LONG_PROMPT = 8000;
 
 export function buildCopilotArgs({ prompt, model }: { prompt: string; model: string | null }): string[] {
   // C1 の確認結果と違う部分はこの関数だけを直す（設計 4.2）
@@ -59,13 +58,11 @@ async function run(
       names.push(name);
     }
     const { rulesText, templateText } = await deps.loadPrompt(req.templateName);
-    let prompt = composePrompt(rulesText, templateText, { input: req.input, attachments: names });
-    if (prompt.length > LONG_PROMPT) {
-      await writeFile(join(workDir, 'input.md'), req.input, 'utf8');
-      prompt = composePrompt(rulesText, templateText, { input: '作業フォルダの input.md の内容', attachments: names });
-    }
+    // α はプロンプトを引数で渡し、入力をファイルに書かない（設計 4.2・D-25）
+    const prompt = composePrompt(rulesText, templateText, { input: req.input, attachments: names });
     if (hooks.cancelled) return { ok: false, kind: 'exit' };
     const args = buildCopilotArgs({ prompt, model: config.copilot.model });
+    let stderrChars = 0;
 
     const result = await new Promise<CopilotResult & { code?: number | null }>((resolve) => {
       let settled = false;
@@ -93,8 +90,8 @@ async function run(
       const dec = new StringDecoder('utf8');
       let out = '';
       child.stdout?.on('data', (d: Buffer | string) => (out += typeof d === 'string' ? d : dec.write(d)));
-      child.stderr?.on('data', () => {
-        /* 内容はログに書かない */
+      child.stderr?.on('data', (d: Buffer | string) => {
+        stderrChars += String(d).length; // 中身は読み捨て、文字数だけ数える（D-52）
       });
       child.on('error', () => done({ ok: false, kind: 'exit' })); // ENOENT を含む
       child.on('close', (code: number | null) => {
@@ -113,7 +110,7 @@ async function run(
       };
     });
     // ログには種別・終了コードだけを書く（D-52）
-    deps.log.write('copilot', { purpose: req.purpose, kind: result.ok ? 'ok' : result.kind, code: result.code ?? null });
+    deps.log.write('copilot', { purpose: req.purpose, kind: result.ok ? 'ok' : result.kind, code: result.code ?? null, stderrChars });
     return result.ok ? { ok: true, text: result.text } : { ok: false, kind: result.kind };
   } catch {
     return { ok: false, kind: 'exit' };

@@ -18,7 +18,7 @@ Node 20 以上。TZ は Asia/Tokyo に固定して動く（`vitest.config.ts`・
 
 | 場所 | 中身 |
 |---|---|
-| `targets/` | 詳細設計 8 章のインターフェース（型と関数シグネチャだけ）。`proposed.ts` は設計にない関数・引数の提案 |
+| `targets/` | 詳細設計 8 章のインターフェース（型と関数シグネチャだけ）。`proposed.ts` は 8 章に後から足した関数・引数（設計 8.10） |
 | `mocks/impl/` | モック実装（src/ と同じ並び）。`main/`・`renderer/` は静的検査用の代役 |
 | `mocks/app/package.json` | 静的検査（TC-STA-01）用の、アプリの package.json の代役 |
 | `subjects.ts` | テスト対象の差し替え口。本実装ができたら、この1ファイルの import を src/ に向け直す |
@@ -31,6 +31,11 @@ Node 20 以上。TZ は Asia/Tokyo に固定して動く（`vitest.config.ts`・
 
 1. `subjects.ts` の import を src/ のモジュールに向ける。
 2. 静的検査は `GT_SRC_ROOT=<src のパス> GT_APP_ROOT=<アプリのフォルダ>` を付けて流す。
-3. 設計どおりに作ると不合格になる見込みのテスト（要件を正としたもの。test-design.md 3章）：
-   TC-PRM-02（#1）、TC-DGN-10 (b)（#2）、TC-DGN-14（#3）、TC-DGN-15 (b)（#4）、TC-PRP-04 (c)〜(e)（#5）。
-   モックはこれらを要件どおりに実装している（各モックの先頭コメント）。どちらに寄せるかは設計の改訂で決める。
+3. test-design.md 3章の要件と設計の不整合（#1〜#13）は、設計の改訂ですべて解消済み。テストとモックは改訂後の設計に合わせてある。
+4. β のテストは `GT_SKIP_BETA` を付けなければ流れる。α の段階（β の既定プロンプトがまだない）では `npm run test:alpha` を使う。
+   TC-PRM-02・03 は、α の4ファイルだけで通り、β の2ファイルは β を流すときだけ確かめる。
+
+## この版の確認状況
+
+- 設計レビュー（R-01〜R-23）と再確認（codex-recheck-raw.txt）の残件を反映した版。`npm test`・`npm run test:alpha`・`npm run typecheck` は、再確認への対応の後にはまだ実行していない
+  （改訂した環境で依存のインストールとスクリプトの実行が許可されなかったため。確認した範囲は design-review-decisions.md の 4.3）。依存を入れた環境で、まず3つとも流すこと。

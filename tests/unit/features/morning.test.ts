@@ -1,10 +1,11 @@
 /**
  * features/morning（テスト設計 2.2.5。TC-MOR-01〜12）
- * 前回の daily md は「前日の daily md がある場合」だけで確かめる（テスト設計 3章 #6）。
+ * 朝の①②は前日の daily md だけを使う（設計 5.1.2・D-38）。
  */
 import { describe, expect, it } from 'vitest';
 import { describeBeta } from '../../helpers/beta';
-import { fixture, GOALS_MD, makeDoc, standardGoals, standardWorklogs, TODAY } from '../../helpers/fixtures';
+import { makeDeps } from '../../helpers/deps';
+import { at, dailyPath, fixture, GOALS_MD, makeDoc, standardGoals, standardWorklogs, TODAY } from '../../helpers/fixtures';
 import { dailyMd, evening, goalsMd, morning } from '../../subjects';
 import type { Ticket } from '../../targets/types';
 
@@ -24,8 +25,10 @@ describe('features/morning', () => {
   });
 
   // TC-MOR-02（REQ-F2-02）
-  it('TC-MOR-02: 前回の daily md は前日のもの', () => {
-    expect(morning.findPreviousDaily(TODAY, ['2026-11-24', '2026-11-25'])).toBe('2026-11-25');
+  it('TC-MOR-02: 朝に使う daily md は前日のもので、前日がなければさかのぼらない', () => {
+    expect(morning.findPreviousDaily(TODAY, ['2026-11-24', '2026-11-25'])).toBe('2026-11-25'); // (a)
+    expect(morning.findPreviousDaily(TODAY, ['2026-11-20', '2026-11-24'])).toBeNull(); // (b) 前日なし
+    expect(morning.findPreviousDaily(TODAY, ['2026-11-25', TODAY])).toBe('2026-11-25'); // (c) 当日のファイルは使わない
   });
 
   // TC-MOR-03（REQ-F2-03, REQ-F2-04, REQ-3.1-P3）
@@ -59,7 +62,7 @@ describe('features/morning', () => {
   });
 
   // TC-MOR-06（REQ-F2-03, REQ-F2-04, REQ-5.3-04, REQ-5.3-05）
-  it('TC-MOR-06: 選んだ候補と if-then の書き換えを当日の daily md の「朝」に書く（「これで始める」を押した場合。3章 #12）', () => {
+  it('TC-MOR-06: 「これで始める」で、選んだ候補と if-then の書き換えを当日の daily md の「朝」に書く（候補0件でも書き換えは書く）', async () => {
     const d = morning.applyMorningCommit(null, {
       date: TODAY,
       selected: ['PROJ-123 〇〇の実装', '自由入力の候補'],
@@ -72,6 +75,13 @@ describe('features/morning', () => {
     expect(i).toBeGreaterThan(-1);
     expect(lines[i + 1]).toBe('- 今日の候補: PROJ-123 〇〇の実装, 自由入力の候補');
     expect(lines[i + 2]).toBe('- if-then の書き換え: もしC なら、D');
+
+    // (b) 候補0件・書き換え1件：確定した書き換えは保存する（commitMorning が当日の daily md に書く）
+    const t = makeDeps({ now: at(TODAY, '08:40') });
+    expect(await morning.commitMorning({ selected: [], rewrites: [{ original: 'もしA なら、B', text: 'もしC なら、D' }] }, t.deps)).toEqual({ ok: true });
+    const saved = t.fs.get(dailyPath(TODAY))!;
+    expect(saved).toContain('- if-then の書き換え: もしC なら、D');
+    expect(saved).not.toContain('- 今日の候補:');
   });
 
   // TC-MOR-07（REQ-F2-04）

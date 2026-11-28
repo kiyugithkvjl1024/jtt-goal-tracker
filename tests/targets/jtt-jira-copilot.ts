@@ -51,7 +51,7 @@ export type SpawnFn = (command: string, args: readonly string[], options: SpawnO
 
 /**
  * runCopilot の依存（設計 8.5 の `{ getConfig, spawn, tmpRoot, loadPrompt, log }`）。
- * loadPrompt の形は設計に書かれていないため、4.3 の「_rules.md + 用途のテンプレート」から定めた。
+ * loadPrompt の戻り値は設計 8.5 のとおり `{ rulesText, templateText }`。
  */
 export interface CopilotRunnerDeps {
   getConfig: () => Config;
@@ -71,14 +71,21 @@ export interface CopilotRunnerModule {
   startCopilot(req: CopilotRequest, deps: CopilotRunnerDeps): { promise: Promise<CopilotResult>; cancel(): void };
 }
 
-/** copilot/prompts */
+/** copilot/prompts（設計 8.5） */
 export interface CopilotPromptsModule {
+  /** 必須ルールの欠けを補ったルール＋空行＋テンプレート（設計 4.3・D-54） */
   composePrompt(rulesText: string, templateText: string, args: { input: string; attachments?: string[] }): string;
-  /** 複製したファイル名 */
-  ensureDefaultPrompts(promptsDir: string, fs: DepsFs): Promise<string[]>;
+  /** 複製したファイル名。beta が false なら α の4ファイルだけ */
+  ensureDefaultPrompts(promptsDir: string, fs: DepsFs, opts?: { beta: boolean }): Promise<string[]>;
+  /** 既定 _rules.md の必須4行 */
+  REQUIRED_RULE_LINES: readonly string[];
+  ALPHA_PROMPT_FILES: readonly string[];
+  BETA_PROMPT_FILES: readonly string[];
+  /** 同梱の既定（src/copilot/defaults/<name>）の中身 */
+  readDefaultPrompt(name: string): string;
 }
 
-/** copilot/textRules */
+/** copilot/textRules（設計 8.5） */
 export interface CopilotTextRulesModule {
   TICKET_KEY_RE: RegExp;
   /** 重複除く、出現順 */

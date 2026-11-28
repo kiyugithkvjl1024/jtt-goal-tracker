@@ -1,6 +1,6 @@
 /**
  * features/scheduler（テスト設計 2.2.7。TC-SCH-01〜03）
- * showAfter より前の操作だけで確かめる（テスト設計 3章 #9）。
+ * 朝の通知は時刻で打ち切らない（その日最初の操作が夕方以降でも1回出す。設計 5.1.1・D-37）。
  */
 import { describe, expect, it } from 'vitest';
 import { at, makeConfig, TODAY } from '../../helpers/fixtures';
@@ -18,6 +18,17 @@ describe('features/scheduler', () => {
     expect(
       scheduler.shouldNotifyMorning({ now, config, state: { ...NO_STATE, morningNotifiedDate: TODAY }, idleSec: 0, trigger: 'unlock' }),
     ).toBe(false); // (b)
+    // (c) その日最初の操作が夕方（showAfter 以降の 18:00）でも1回出す。出した後は出さない
+    const evening18 = at(TODAY, '18:00');
+    expect(scheduler.shouldNotifyMorning({ now: evening18, config, state: NO_STATE, idleSec: 0, trigger: 'unlock' })).toBe(true);
+    expect(
+      scheduler.shouldNotifyMorning({ now: evening18, config, state: { ...NO_STATE, morningNotifiedDate: TODAY }, idleSec: 0, trigger: 'unlock' }),
+    ).toBe(false);
+    // (d) PC を操作しないまま日付をまたぎ、日付が変わった時点はアイドルだった。その後の最初の操作の tick で1回出す（5.1.1）
+    const prevDayState: AppState = { ...NO_STATE, morningNotifiedDate: '2026-11-25' };
+    expect(scheduler.shouldNotifyMorning({ now: at(TODAY, '00:00'), config, state: prevDayState, idleSec: 3600, trigger: 'tick' })).toBe(false);
+    expect(scheduler.shouldNotifyMorning({ now: at(TODAY, '07:40'), config, state: prevDayState, idleSec: 30000, trigger: 'tick' })).toBe(false);
+    expect(scheduler.shouldNotifyMorning({ now: at(TODAY, '07:41'), config, state: prevDayState, idleSec: 5, trigger: 'tick' })).toBe(true);
   });
 
   // TC-SCH-02（REQ-F2-01, REQ-5.4-06）
@@ -35,7 +46,7 @@ describe('features/scheduler', () => {
       const now = at(TODAY, `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
       expect(stopEvents.shouldCheckEvening({ now, config, state, todayDoc: null }), now.toString()).toBe(false);
       expect(evening.shouldAutoShow({ now, config, state, todayDoc: null, events })).toBe(false);
-      expect(scheduler.shouldNotifyMorning({ now, config, state, idleSec: 0, trigger: 'dayChange' })).toBe(false);
+      expect(scheduler.shouldNotifyMorning({ now, config, state, idleSec: 0, trigger: 'tick' })).toBe(false);
     }
   });
 });

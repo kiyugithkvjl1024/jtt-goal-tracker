@@ -24,6 +24,8 @@ export interface FakeChild extends EventEmitter {
   pid: number;
   killed: boolean;
   killCalls: (string | number | undefined)[];
+  /** 'close' を出した（子プロセスが終了した）か */
+  closed: boolean;
   kill(signal?: string | number): boolean;
 }
 
@@ -39,9 +41,20 @@ export function createFakeSpawn(behavior: SpawnBehavior): { spawn: SpawnFn; call
     child.pid = 4242;
     child.killed = false;
     child.killCalls = [];
+    child.closed = false;
+    // 終了イベントは1回だけ出す（実際の子プロセスと同じく 'exit' のあとに 'close'）
+    const finish = (code: number | null, signal: string | null) => {
+      if (child.closed) return;
+      child.closed = true;
+      child.emit('exit', code, signal);
+      child.emit('close', code, signal);
+    };
     child.kill = (signal?: string | number) => {
       child.killCalls.push(signal);
+      if (child.closed) return false; // 既に終了している
       child.killed = true;
+      // シグナルで終わったときは、次のティック以降に code=null とシグナル名で終了イベントを出す
+      setImmediate(() => finish(null, typeof signal === 'string' ? signal : 'SIGTERM'));
       return true;
     };
     children.push(child);
@@ -49,12 +62,12 @@ export function createFakeSpawn(behavior: SpawnBehavior): { spawn: SpawnFn; call
     setImmediate(() => {
       if (behavior.kind === 'enoent') {
         child.emit('error', Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' }));
-        child.emit('close', -2);
+        finish(-2, null);
       } else if (behavior.kind === 'exit') {
         if (behavior.stdout) child.stdout.emit('data', Buffer.from(behavior.stdout, 'utf8'));
-        child.emit('close', behavior.code);
+        finish(behavior.code, null);
       }
-      // hang：何も出さない
+      // hang：自分では何も出さない（kill されたときだけ終了イベントを出す）
     });
     return child as unknown as ChildProcess;
   };

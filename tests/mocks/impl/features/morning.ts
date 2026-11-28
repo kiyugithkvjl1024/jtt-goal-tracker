@@ -9,18 +9,19 @@
  *   設計 5.1.3 の 3 は「active の目標に紐付くもの」だけなので、goals.md がない日は Jira の候補が0件になる。
  */
 import type { MorningModule } from '../../../targets/features';
-import type { Candidate, DailyDoc, Goal, GoalsDoc, MorningView, Ticket } from '../../../targets/types';
+import type { Candidate, DailyDoc, Deps, Goal, GoalsDoc, MorningView, Ticket } from '../../../targets/types';
 import { DEFAULT_CONFIG } from '../core/config';
-import { addDays } from '../core/dateUtil';
-import { emptyDaily } from '../md/dailyMd';
+import { addDays, toDateStr } from '../core/dateUtil';
+import { dailyFile } from '../core/paths';
+import { emptyDaily, parseDaily, serializeDaily } from '../md/dailyMd';
 import { mapTextToGoals, mapTicketToGoals } from './goalMapping';
 import { findStalledGoals } from './stalled';
 import { clone, dedupeBy } from './util';
 
+/** 前日の daily md だけを使う。なければさかのぼらない（要件 F2・D-38） */
 export function findPreviousDaily(today: string, dailyDates: string[]): string | null {
-  const min = addDays(today, -7);
-  const c = dailyDates.filter((d) => d < today && d >= min).sort();
-  return c.length ? c[c.length - 1] : null;
+  const prev = addDays(today, -1);
+  return dailyDates.includes(prev) ? prev : null;
 }
 
 export function buildMorningView({
@@ -112,5 +113,23 @@ export function applyMorningCommit(
   return d;
 }
 
-const _check: MorningModule = { findPreviousDaily, buildMorningView, buildTodayCandidates, applyMorningCommit };
+/** IPC morning:commit の本体（設計 5.1.6）。保存に失敗しても dataDir の外に書かない（E15） */
+export async function commitMorning(
+  { selected, rewrites }: { selected: string[]; rewrites: { original: string; text: string }[] },
+  deps: Deps,
+): Promise<{ ok: true } | { ok: false }> {
+  const date = toDateStr(deps.clock.now());
+  const file = dailyFile(deps.paths, date);
+  try {
+    const text = await deps.fs.readText(file);
+    const doc = applyMorningCommit(text === null ? null : parseDaily(text, date), { date, selected, rewrites });
+    if (doc) await deps.fs.writeText(file, serializeDaily(doc)); // 書く内容がなければファイルも作らない
+    return { ok: true };
+  } catch {
+    deps.log.write('saveFailed', { target: 'morning' }); // 種別だけ（D-52）
+    return { ok: false };
+  }
+}
+
+const _check: MorningModule = { findPreviousDaily, buildMorningView, buildTodayCandidates, applyMorningCommit, commitMorning };
 void _check;

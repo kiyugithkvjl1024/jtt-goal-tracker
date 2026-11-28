@@ -1,20 +1,28 @@
 /**
  * 【モック実装】features/stuckDraft（設計 4.6）
  * 本実装 src/features/stuckDraft.js に置き換わる。
- * 本実装では、打ち切り時に子プロセスも終了させるため copilotRunner.startCopilot を使う想定。
- * deps.runCopilot（設計 8.1）には打ち切りの口がないため、モックは結果を捨てて null で解決するだけにしている。
+ * 打ち切り時に子プロセスも終了させるため、deps.startCopilot（設計 8.1。copilotRunner.startCopilot を包む）を使う。
  */
 import type { StuckDraftModule } from '../../../targets/features';
 import type { DailyDoc, Deps, Worklog } from '../../../targets/types';
-import { formatHours } from '../core/dateUtil';
+import { addDays, formatHours } from '../core/dateUtil';
 import { containsForbidden, extractTicketKeys, stripFences } from '../copilot/textRules';
 
-export function selectEligibleTickets(worklogs: Worklog[] | null, recentDocs: DailyDoc[], todayDoc: DailyDoc | null): Worklog[] {
+export function selectEligibleTickets(
+  worklogs: Worklog[] | null,
+  recentDocs: DailyDoc[],
+  todayDoc: DailyDoc | null,
+  today: string,
+): Worklog[] {
   if (!worklogs) return [];
-  const shown = new Set([...recentDocs.slice(0, 2), ...(todayDoc ? [todayDoc] : [])].flatMap((d) => d.stuckDraftKeys));
+  // 条件B：前日・前々日の2日分だけ（ない日はさかのぼらない。D-30）。条件C：当日の stuckDraft
+  const window = new Set([addDays(today, -1), addDays(today, -2)]);
+  const shown = new Set(
+    [...recentDocs.filter((d) => window.has(d.date)), ...(todayDoc ? [todayDoc] : [])].flatMap((d) => d.stuckDraftKeys),
+  );
   return worklogs
     .filter((w) => w.hours >= 2.0 || (w.estimateHours !== null && w.hours > w.estimateHours)) // 条件A
-    .filter((w) => !shown.has(w.key)) // 条件B（D-30）
+    .filter((w) => !shown.has(w.key)) // 条件B・C（D-30）
     .sort((a, b) => b.hours - a.hours)
     .slice(0, 3); // D-31
 }
@@ -66,15 +74,21 @@ export function startStuckDraft(
     };
   });
   const keys = eligible.map((w) => w.key);
-  deps
-    .runCopilot({ purpose: 'stuckDraft', templateName: 'stuck-draft', input: buildStuckInput(eligible) })
+  const handle = deps.startCopilot({ purpose: 'stuckDraft', templateName: 'stuck-draft', input: buildStuckInput(eligible) });
+  handle.promise
     .then((res) => {
       if (!res.ok) return settle(null);
       const v = validateStuckDraft(res.text, keys);
       settle(v.ok ? { text: v.text, keys: v.keys } : null);
     })
     .catch(() => settle(null));
-  return { promise, cancel: () => settle(null) };
+  return {
+    promise,
+    cancel: () => {
+      if (!done) handle.cancel(); // 子プロセスも終了させる（設計 4.2「同時実行」）
+      settle(null);
+    },
+  };
 }
 
 const _check: StuckDraftModule = { selectEligibleTickets, buildStuckInput, validateStuckDraft, startStuckDraft };

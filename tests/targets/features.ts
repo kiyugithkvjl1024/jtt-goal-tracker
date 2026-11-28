@@ -34,7 +34,7 @@ export interface GoalMappingModule {
 
 /** features/morning */
 export interface MorningModule {
-  /** 7日以内の最新 */
+  /** 前日の日付が dailyDates にあればそれ。なければ null（D-38） */
   findPreviousDaily(today: string, dailyDates: string[]): string | null;
   buildMorningView(args: {
     today: string;
@@ -54,6 +54,11 @@ export interface MorningModule {
     doc: DailyDoc | null,
     args: { date: string; selected: string[]; rewrites: { original: string; text: string }[] },
   ): DailyDoc | null;
+  /** 当日の daily md を読み、applyMorningCommit の結果を dataDir に保存する（IPC morning:commit の本体。5.1.6） */
+  commitMorning(
+    args: { selected: string[]; rewrites: { original: string; text: string }[] },
+    deps: Deps,
+  ): Promise<{ ok: true } | { ok: false }>;
 }
 
 /** features/stalled */
@@ -120,8 +125,8 @@ export interface EveningModule {
 
 /** features/stuckDraft */
 export interface StuckDraftModule {
-  /** recentDocs は新しい2つ。最大3件 */
-  selectEligibleTickets(worklogs: Worklog[] | null, recentDocs: DailyDoc[], todayDoc: DailyDoc | null): Worklog[];
+  /** recentDocs は当日より前の daily md（何件でもよい）。日付が前日・前々日のものだけを使う（4.6.1）。最大3件 */
+  selectEligibleTickets(worklogs: Worklog[] | null, recentDocs: DailyDoc[], todayDoc: DailyDoc | null, today: string): Worklog[];
   /** 4.6.2 */
   buildStuckInput(eligible: Worklog[]): string;
   validateStuckDraft(text: string, eligibleKeys: string[]): { ok: true; text: string; keys: string[] } | { ok: false };
@@ -133,7 +138,7 @@ export interface StuckDraftModule {
 
 /** features/dailyGenerate */
 export interface DailyGenerateModule {
-  /** null＝AI 不要 */
+  /** null＝AI 不要。aiStuck は言い換えさせる詰まり（「仮案そのまま」は inputText に言い換えない回答として入り、aiStuck には入らない。D-27） */
   buildDailyInput(args: {
     raw: DailyDoc['raw'];
     goals: Goal[] | null;
@@ -148,17 +153,26 @@ export interface DailyGenerateModule {
     doc: DailyDoc,
     generatedParts: { progressByGoal: { [id: string]: string }; learnings: string[] } | null,
   ): DailyDoc;
-  /** 5.2.5 手順1〜4 */
+  /**
+   * 5.2.5 手順1〜4。needsAi は保存に成功し、AI を呼ぶ場合だけ true。
+   * sessionStuck は generateDaily にそのまま渡す詰まり（常に配列）。前回までの生成が済んでいない日は生データの詰まり全部（2.4.4）
+   */
   submitEvening(
     answers: EveningAnswers,
     worklogs: Worklog[] | null,
     deps: Deps,
-  ): Promise<{ doc: DailyDoc | null; savedTo: string | null; needsAi: boolean }>;
-  /** 5.2.5 手順5。再生成も同じ関数 */
-  generateDaily(date: string, worklogs: Worklog[] | null, deps: Deps): Promise<{ generated: boolean; markdown: string }>;
+  ): Promise<{ doc: DailyDoc | null; savedTo: string | null; needsAi: boolean; sessionStuck: Stuck[] }>;
+  /** 5.2.5 手順5。sessionStuck は submitEvening が返したもの（既存の行を残して足す）。省略すると再生成（2.4.4 の「再生成」の範囲） */
+  generateDaily(
+    date: string,
+    worklogs: Worklog[] | null,
+    deps: Deps,
+    sessionStuck?: Stuck[],
+  ): Promise<{ generated: boolean; markdown: string }>;
 }
 
-export type MorningTrigger = 'startup' | 'resume' | 'unlock' | 'dayChange';
+/** tick＝scheduler の1分ごとの処理（設計 5.1.1） */
+export type MorningTrigger = 'startup' | 'resume' | 'unlock' | 'tick';
 
 /** features/scheduler */
 export interface SchedulerModule {
@@ -182,6 +196,7 @@ export interface WeeklyAdviceModule {
   countRecordDays(docs: DailyDoc[]): number;
   /** 4.4 の範囲。仮案そのままの日の今日分かったことを除く */
   buildWeeklyInput(args: { goals: Goal[]; docs: DailyDoc[] }): string;
+  /** opts の recordGoalIds・records は proposed.ts の WeeklyValidateOptsAddition（設計 8.8） */
   validateWeeklyOutput(
     text: string,
     opts: { goalIds: string[]; dates: string[] },

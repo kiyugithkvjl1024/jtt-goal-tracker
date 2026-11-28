@@ -13,7 +13,10 @@ export type CopilotStub = (req: CopilotRequest) => Promise<CopilotResult> | Copi
 export interface TestDeps {
   deps: Deps;
   fs: MemFs;
+  /** runCopilot と startCopilot の両方の呼び出し */
   copilotCalls: CopilotRequest[];
+  /** startCopilot の戻り値の cancel() が呼ばれた回数（打ち切りが子プロセスの側まで伝わるかを確かめる） */
+  cancelCalls: () => number;
   logs: { event: string; fields: Record<string, unknown> }[];
   setConfig(c: Config): void;
   setCopilot(stub: CopilotStub): void;
@@ -33,6 +36,7 @@ export function makeDeps(opts: {
   let config = opts.config ?? makeConfig();
   // 既定のスタブは「無効化」を返す（本物の runCopilot も既定 config では disabled を返す）
   let stub: CopilotStub = opts.copilot ?? (() => ({ ok: false, kind: 'disabled' }));
+  let cancels = 0;
   const deps: Deps = {
     clock: { now: () => new Date(opts.now.getTime()) },
     fs,
@@ -47,12 +51,18 @@ export function makeDeps(opts: {
       copilotCalls.push(structuredClone(req));
       return stub(req);
     },
+    // 本実装では copilotRunner.startCopilot を包む。テストではスタブの結果を返し、cancel の回数を数える
+    startCopilot: (req) => {
+      copilotCalls.push(structuredClone(req));
+      return { promise: Promise.resolve(stub(req)), cancel: () => void cancels++ };
+    },
     log: { write: (event, fields) => logs.push({ event, fields }) },
   };
   return {
     deps,
     fs,
     copilotCalls,
+    cancelCalls: () => cancels,
     logs,
     setConfig: (c) => (config = c),
     setCopilot: (s) => (stub = s),
@@ -75,6 +85,23 @@ export function useRealRunner(t: TestDeps, behavior: SpawnBehavior, tmpRoot: str
     }),
   );
   return { calls: fake.calls };
+}
+
+/**
+ * deps.startCopilot を本物の copilotRunner.startCopilot（偽の spawn つき）にする。
+ * 打ち切り（cancel）が子プロセスの終了まで届くかを確かめるテストで使う（設計 4.2「同時実行」・8.1）。
+ */
+export function useRealStarter(t: TestDeps, behavior: SpawnBehavior, tmpRoot: string): ReturnType<typeof createFakeSpawn> {
+  const fake = createFakeSpawn(behavior);
+  t.deps.startCopilot = (req) =>
+    copilotRunner.startCopilot(req, {
+      getConfig: t.deps.getConfig,
+      spawn: fake.spawn,
+      tmpRoot,
+      loadPrompt: async (name) => ({ rulesText: readDefaultPrompt('_rules.md'), templateText: readDefaultPrompt(`${name}.md`) }),
+      log: t.deps.log,
+    });
+  return fake;
 }
 
 /** すぐには解決しない runCopilot のスタブ。resolve を呼ぶまで待つ */

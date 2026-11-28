@@ -2,10 +2,9 @@
  * 【モック実装】features/weeklyAdvice（β。設計 4.9.2・2.7）
  * 本実装 src/features/weeklyAdvice.js に置き換わる。
  *
- * - validateWeeklyOutput の opts に、設計にない `recordGoalIds`（記録がある目標）を任意で足した（targets/proposed.ts）。
- *   設計の `{ goalIds, dates }` だけでは「記録がない目標の候補を捨てる」（TC-WAD-02 (c)）を判定できないため。
- *   省略時は goalIds のすべてに記録があるものとして扱う。
- * - loadWeeklyCandidates・saveWeeklyDecision は設計にない関数（テスト設計 3.1。targets/proposed.ts）。
+ * - validateWeeklyOutput の opts の `recordGoalIds`（記録がある目標）と `records`（日付ごとの記録）は設計 8.8 のとおり任意。
+ *   records を渡すと、根拠の該当箇所がその日のその節の記録にあるかも確かめる（設計 4.9.2・D-56）。
+ * - loadWeeklyCandidates・saveWeeklyDecision は設計 8.8 の関数（targets/proposed.ts）。保存先は開いた週（weekId）。
  */
 import type { WeeklyAdviceModule } from '../../../targets/features';
 import type { WeeklyAdviceAddition } from '../../../targets/proposed';
@@ -64,9 +63,29 @@ export function buildWeeklyInput({ goals, docs }: { goals: Goal[]; docs: DailyDo
   return lines.join('\n');
 }
 
+type DayRecords = { [date: string]: { progress: string[]; learnings: string[] } };
+
+/** 根拠の各項目（`<日付>「前進|今日分かったこと」<該当箇所>`）が、その日のその節の記録に含まれるか */
+function basisInRecords(basis: string, records: DayRecords): boolean {
+  const items = basis.split('／').map((s) => s.trim()).filter(Boolean);
+  if (!items.length) return false;
+  return items.every((it) => {
+    const m = /^(\d{4}-\d{2}-\d{2})「(前進|今日分かったこと)」(.+)$/.exec(it);
+    if (!m) return false;
+    const day = records[m[1]];
+    const pool = !day ? [] : m[2] === '前進' ? day.progress : day.learnings;
+    return pool.some((t) => t.includes(m[3].trim()));
+  });
+}
+
 export function validateWeeklyOutput(
   text: string,
-  { goalIds, dates, recordGoalIds }: { goalIds: string[]; dates: string[]; recordGoalIds?: string[] },
+  {
+    goalIds,
+    dates,
+    recordGoalIds,
+    records,
+  }: { goalIds: string[]; dates: string[]; recordGoalIds?: string[]; records?: DayRecords },
 ): { ok: true; candidates: { goalId: string; text: string; basis: string }[] } | { ok: false } {
   const body = stripFences(text);
   if (containsForbiddenFor(body, 'weeklyAdvice')) return { ok: false };
@@ -97,6 +116,7 @@ export function validateWeeklyOutput(
   const out: typeof raw = [];
   for (const c of raw) {
     if (!c.basis || !/\d{4}-\d{2}-\d{2}/.test(c.basis)) continue; // 根拠のない候補は捨てる
+    if (records && !basisInRecords(c.basis, records)) continue; // 該当箇所が元の記録にない候補は捨てる（D-56）
     if (!withRecord.includes(c.goalId)) continue; // 記録がない目標の候補は捨てる
     const n = perGoal.get(c.goalId) ?? 0;
     if (n >= 2) continue; // 目標ごと最大2件（後ろから捨てる）
@@ -108,7 +128,7 @@ export function validateWeeklyOutput(
 }
 
 // ---------------------------------------------------------------------------
-// 設計にない関数（targets/proposed.ts）
+// 設計 8.8 の関数（型は targets/proposed.ts）
 // ---------------------------------------------------------------------------
 
 async function loadGoals(deps: Deps): Promise<Goal[] | null> {
@@ -117,16 +137,19 @@ async function loadGoals(deps: Deps): Promise<Goal[] | null> {
 }
 
 export async function loadWeeklyCandidates(deps: Deps): Promise<{
+  weekId: string;
   candidates: { goalId: string; text: string; basis: string }[];
   noRecordGoals: string[];
   showEntry: boolean;
 }> {
-  const none = { candidates: [], noRecordGoals: [] as string[], showEntry: false };
+  const today = toDateStr(deps.clock.now());
+  // 画面を開いた日の週。採否の保存先はこの週のファイル（要件 F9・設計 2.7）
+  const weekId = isoWeekId(today);
+  const none = { weekId, candidates: [], noRecordGoals: [] as string[], showEntry: false };
   // 無効化中・未承認なら生成しない。ルールベースの代替候補も作らない（要件 F9）
   if (!isCopilotAllowed(deps.getConfig(), 'weeklyAdvice')) return none;
   const goals = await loadGoals(deps);
   if (!goals) return none;
-  const today = toDateStr(deps.clock.now());
   const docs: DailyDoc[] = [];
   for (let i = 6; i >= 0; i--) {
     const date = addDays(today, -i); // 当日を含む7日
@@ -143,21 +166,35 @@ export async function loadWeeklyCandidates(deps: Deps): Promise<{
     input: buildWeeklyInput({ goals, docs }),
   });
   if (!res.ok) return { ...none, noRecordGoals };
-  const v = validateWeeklyOutput(res.text, { goalIds: goals.map((g) => g.id), dates: docs.map((d) => d.date), recordGoalIds });
+  // 根拠の該当箇所を確かめる記録（Copilot に渡した範囲と同じ。仮案そのままの日の今日分かったことは入れない）
+  const records: DayRecords = {};
+  for (const d of docs) {
+    records[d.date] = {
+      progress: d.results.goals.map((r) => r.progress).filter((p): p is string => !!p),
+      learnings: hasDraftAsIs(d) ? [] : [...d.learnings],
+    };
+  }
+  const v = validateWeeklyOutput(res.text, {
+    goalIds: goals.map((g) => g.id),
+    dates: docs.map((d) => d.date),
+    recordGoalIds,
+    records,
+  });
   if (!v.ok) return { ...none, noRecordGoals };
-  return { candidates: v.candidates, noRecordGoals, showEntry: v.candidates.length > 0 };
+  return { weekId, candidates: v.candidates, noRecordGoals, showEntry: v.candidates.length > 0 };
 }
 
 export async function saveWeeklyDecision(
-  decision: { goalId: string; text: string; basis: string; decision: 'adopt' | 'skip' },
+  decision: { weekId: string; goalId: string; text: string; basis: string; decision: 'adopt' | 'skip' },
   deps: Deps,
 ): Promise<{ ok: true }> {
+  // ファイルは画面を開いた週（weekly:load が返した weekId）。採用した日は押した日（要件 F9・設計 2.7）
   const today = toDateStr(deps.clock.now());
-  const weekId = isoWeekId(today); // F9 を開いた日を含む週
+  const { weekId, ...rest } = decision;
   const file = weeklyFile(deps.paths, weekId);
   const cur = await deps.fs.readText(file);
   // weekly md にだけ追記する。daily md・goals.md・明日の一手は変えない（要件 F9）
-  await deps.fs.writeText(file, appendDecision(cur, weekId, { ...decision, date: today }));
+  await deps.fs.writeText(file, appendDecision(cur, weekId, { ...rest, date: today }));
   return { ok: true };
 }
 

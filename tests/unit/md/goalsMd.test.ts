@@ -1,6 +1,6 @@
 /**
  * md/goalsMd（テスト設計 2.2.2。TC-GMD-01〜04）
- * 標準データの goals.md には行末の `#` 注記を書かない（テスト設計 3章 #13）。
+ * 要件 5.2 の例の行末 `#` 注記は書式の説明と読み、goals.md には書かない（設計 2.3・D-09。テスト設計 3章 #13）。
  */
 import { describe, expect, it } from 'vitest';
 import { fixture, GOALS_MD } from '../../helpers/fixtures';
@@ -45,5 +45,12 @@ describe('md/goalsMd', () => {
     expect(out).toBe(GOALS_MD);
     const headings = out.split('\n').filter((l) => l.startsWith('## '));
     expect(headings).toEqual(['## G1: 設計レビューの質を上げる', '## G2: テスト自動化を広げる']);
+
+    // (b) コピー用の見本（設計 2.3）と同じく、paused と空欄（前進の目印・関連・メモ）を含む goals.md もそのまま読み戻せる
+    const sample = fixture('goals/goals-g2-empty-fields.md').replace('- 状態: active\n- 関連:\n', '- 状態: paused\n- 関連:\n');
+    expect(sample).toContain('- 状態: paused');
+    const doc = goalsMd.parseGoals(sample);
+    expect(doc.goals.find((g) => g.id === 'G2')).toMatchObject({ status: 'paused', mark: '', related: [], memo: '' });
+    expect(goalsMd.serializeGoals(doc)).toBe(sample);
   });
 });

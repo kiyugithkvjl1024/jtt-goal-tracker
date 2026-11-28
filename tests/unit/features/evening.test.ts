@@ -24,6 +24,9 @@ describe('features/evening', () => {
     expect(evening.resolveStuckAnswer({ draftText: 'D', action: 'free', freeText: 'F' })).toEqual({ text: 'F', origin: 'self' }); // (c)
     expect(evening.resolveStuckAnswer({ draftText: 'D', action: 'delete' })).toBeNull(); // (d)
     expect(evening.resolveStuckAnswer({ draftText: 'D', action: 'skip' })).toBeNull(); // (e)
+    // (f)「直す」で仮案と同じ文を確定しても、本人が直す操作をしたので「仮案を修正」（D-44）。空なら回答なし
+    expect(evening.resolveStuckAnswer({ draftText: 'D', action: 'edit', editedText: 'D' })).toEqual({ text: 'D', origin: 'draftEdited' });
+    expect(evening.resolveStuckAnswer({ draftText: 'D', action: 'edit', editedText: '  ' })).toBeNull();
   });
 
   // TC-EVE-03（REQ-F4-08）
@@ -118,7 +121,7 @@ describe('features/evening', () => {
   // TC-EVE-11（REQ-F6-08, REQ-6.2-04）
   it('TC-EVE-11: Jira の取得に失敗した日は、ハイライト候補・仮案の対象がなく、既存の worklog 行を残す', () => {
     expect(evening.buildHighlightCandidates(null, standardGoals())).toEqual([]);
-    expect(stuckDraft.selectEligibleTickets(null, [], null)).toEqual([]);
+    expect(stuckDraft.selectEligibleTickets(null, [], null, TODAY)).toEqual([]);
     const existing = makeDoc(TODAY, { raw: { worklog: [{ key: 'PROJ-123', hours: 1.5 }] } });
     const out = evening.mergeSession(existing, { ...NO_ANSWERS, highlights: [{ text: '自由入力のハイライト', goalId: null }] }, { date: TODAY, worklogs: null });
     expect(out!.raw.worklog).toEqual([{ key: 'PROJ-123', hours: 1.5 }]);

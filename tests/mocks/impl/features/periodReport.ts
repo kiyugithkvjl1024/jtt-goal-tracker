@@ -3,7 +3,8 @@
  * 本実装 src/features/periodReport.js に置き換わる。
  *
  * 要件を正として設計から変えた点：validateReportOutput は、設計 4.8 の禁止語に加えて
- * 評価語（達成・不足）と割合の表記（%）を含む出力を不合格にする（要件 F8。テスト設計 3章 #5。TC-PRP-04 (c)〜(e)）。
+ * 評価・指示の言い回し（設計 4.8 の β の追加語：達成し・達成率・不足して など）を含む出力を不合格にする。
+ * 「80%」「不足分」のような事実の記述は通す（要件 F8・D-33。TC-PRP-04）。
  */
 import type { PeriodReportModule } from '../../../targets/features';
 import type { DatedText, Report, ReportGoal } from '../../../targets/md';

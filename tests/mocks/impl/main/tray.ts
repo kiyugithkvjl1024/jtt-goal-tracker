@@ -13,11 +13,12 @@ export interface TrayItem {
 export function buildTrayMenuTemplate({
   beta,
   configBroken,
-  hasTodayDaily,
+  hasAnyDaily,
 }: {
   beta: boolean;
   configBroken: boolean;
-  hasTodayDaily: boolean;
+  /** daily md が1つ以上あるか（「記録を表示」を有効にする。設計 1.5） */
+  hasAnyDaily: boolean;
 }): TrayItem[] {
   const items: TrayItem[] = [];
   if (configBroken) {
@@ -26,7 +27,7 @@ export function buildTrayMenuTemplate({
   items.push(
     { label: '朝のブリーフィング', action: 'open-morning' },
     { label: '夕の記録', action: 'open-evening' },
-    { label: '今日の記録を表示', action: 'open-today', enabled: hasTodayDaily },
+    { label: '記録を表示', action: 'open-daily', enabled: hasAnyDaily }, // 最も新しい日を開き、結果画面で日付を切り替える
     { label: '目標の取り込み', action: 'open-goals-import' },
   );
   if (beta) {

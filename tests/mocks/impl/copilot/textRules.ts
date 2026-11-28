@@ -24,19 +24,16 @@ export function containsForbidden(text: string, { stuckDraft }: { stuckDraft: bo
 }
 
 /**
- * β の出力に足す禁止語（要件 F8・F9 を正とした追加。テスト設計 3章 #5）。
- * 設計 4.8（D-33）には無いため、本実装の前に設計へ追記するかを決めること。
+ * β の出力（F8・F9）に足す禁止語（設計 4.8・D-33）。
+ * 要件 F8「〜を達成した」「〜が不足している」、F9「〜が足りない」「〜すべき」の評価・指示の言い回しに絞る。
+ * `%` や「不足分」「達成に向けた」のような事実の記述は弾かない。
  * 画面文言の静的検査（TC-STA-04）が features/ を調べるため、語の一覧はここ（copilot/）にだけ置く。
- * - F8：「〜を達成した」「〜が不足している」などの評価語と、達成率・％の表記
- * - F9：「〜すべき」などの指示の言い回し
  */
-export const FORBIDDEN_REPORT_EXTRA = ['達成', '不足', '%', '％'];
-export const FORBIDDEN_WEEKLY_EXTRA = ['すべき'];
+export const FORBIDDEN_BETA_EXTRA = ['達成し', '達成率', '達成度', '不足して', '足りない', 'すべき'];
 
-export function containsForbiddenFor(text: string, purpose: 'periodReport' | 'weeklyAdvice'): boolean {
+export function containsForbiddenFor(text: string, _purpose: 'periodReport' | 'weeklyAdvice'): boolean {
   if (containsForbidden(text, { stuckDraft: false })) return true;
-  const extra = purpose === 'periodReport' ? FORBIDDEN_REPORT_EXTRA : FORBIDDEN_WEEKLY_EXTRA;
-  return extra.some((w) => text.includes(w));
+  return FORBIDDEN_BETA_EXTRA.some((w) => text.includes(w));
 }
 
 export function stripFences(text: string): string {

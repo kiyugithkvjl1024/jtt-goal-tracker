@@ -17,11 +17,8 @@ export function findStalledGoals({
   docsByDate: { [date: string]: DailyDoc };
   days: number;
 }): { goalId: string; name: string }[] {
+  // 当日より前の直近 N 営業日（初日を含む）。使い始めの時期を除く扱いはしない（要件 F2・D-40）
   const period = businessDaysBefore(today, days);
-  const first = period[period.length - 1];
-  const dates = Object.keys(docsByDate).filter((d) => d < today).sort();
-  // 使い始めて間もない（最も古い daily md が期間の初日より後）なら判定しない
-  if (!dates.length || dates[0] > first) return [];
   const docs = period.map((d) => docsByDate[d]).filter((d): d is DailyDoc => !!d);
   return goals
     .filter((g) => g.status === 'active') // paused は対象外（D-10）

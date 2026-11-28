@@ -1,13 +1,13 @@
 /**
  * features/stuckDraft（テスト設計 2.2.6。TC-STK-01〜07）
- * 「直近2日分」は前日と前々日の daily md がある場合だけで確かめる（テスト設計 3章 #7）。
+ * 「直近2日分」は前日・前々日の2日間（ファイルがない日はさかのぼらない。設計 4.6.1・D-30）。
  */
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { deferredCopilot, makeDeps, useRealRunner } from '../../helpers/deps';
-import { at, fixture, makeConfig, makeDoc, standardWorklogs, TODAY } from '../../helpers/fixtures';
+import { deferredCopilot, makeDeps, useRealRunner, useRealStarter } from '../../helpers/deps';
+import { at, enabledConfig, fixture, makeConfig, makeDoc, standardWorklogs, TODAY } from '../../helpers/fixtures';
 import { dailyGenerate, stuckDraft } from '../../subjects';
 import type { Worklog } from '../../targets/types';
 
@@ -17,16 +17,21 @@ const B = wl('PROJ-2', 1.5, 1.0);
 const C = wl('PROJ-3', 1.9, 2.0);
 const D = wl('PROJ-4', 1.9, null);
 
+/** 条件がそろうまで待つ（最大およそ2秒。実際のファイル操作を挟むため） */
+async function until(cond: () => Promise<boolean>): Promise<void> {
+  for (let i = 0; i < 200 && !(await cond()); i++) await new Promise((res) => setTimeout(res, 10));
+}
+
 describe('features/stuckDraft', () => {
   // TC-STK-01（REQ-F4-10）
   it('TC-STK-01: 2時間以上（2.0h を含む）か見積もり超えのチケットだけが対象', () => {
-    expect(stuckDraft.selectEligibleTickets([A, B, C, D], [], null).map((w) => w.key).sort()).toEqual(['PROJ-1', 'PROJ-2']);
+    expect(stuckDraft.selectEligibleTickets([A, B, C, D], [], null, TODAY).map((w) => w.key).sort()).toEqual(['PROJ-1', 'PROJ-2']);
   });
 
   // TC-STK-02（REQ-F4-10）
   it('TC-STK-02: 対象が0件なら Copilot を呼ばず、null で解決する', async () => {
     const t = makeDeps({ now: at(TODAY, '17:30'), copilot: () => ({ ok: true, text: fixture('copilot/stuck-draft-ok.txt') }) });
-    const eligible = stuckDraft.selectEligibleTickets([C, D], [], null);
+    const eligible = stuckDraft.selectEligibleTickets([C, D], [], null, TODAY);
     expect(eligible).toEqual([]);
     const { promise } = stuckDraft.startStuckDraft(eligible, t.deps);
     expect(await promise).toBeNull();
@@ -40,9 +45,15 @@ describe('features/stuckDraft', () => {
     const e = wl('PROJ-15', 2.5, null);
     const prev1 = makeDoc('2026-11-25', { stuckDraftKeys: ['PROJ-11'], learnings: ['前日の分かったこと'] });
     const prev2 = makeDoc('2026-11-24', { stuckDraftKeys: ['PROJ-12'] });
-    // 3日前（stuckDraft: PROJ-15）は「新しい2つ」に入らないので渡さない
-    const eligible = stuckDraft.selectEligibleTickets([a, b, e], [prev1, prev2], null);
+    const prev3 = makeDoc('2026-11-23', { stuckDraftKeys: ['PROJ-15'] });
+    // (a) 前日・前々日のキーは除き、3日前（PROJ-15）は見ない
+    const eligible = stuckDraft.selectEligibleTickets([a, b, e], [prev1, prev2, prev3], null, TODAY);
     expect(eligible.map((w) => w.key)).toEqual(['PROJ-15']);
+    // (b) 前日の daily md がない日：前々日だけを見て、3日前にはさかのぼらない
+    expect(stuckDraft.selectEligibleTickets([a, b, e], [prev2, prev3], null, TODAY).map((w) => w.key)).toEqual(['PROJ-11', 'PROJ-15']);
+    // (c) 当日に表示済みのキーも除く（同じ日の再表示を避ける。要件の条件とは別の設計判断）
+    const todayDoc = makeDoc(TODAY, { stuckDraftKeys: ['PROJ-15'] });
+    expect(stuckDraft.selectEligibleTickets([a, b, e], [prev1, prev2], todayDoc, TODAY).map((w) => w.key)).toEqual([]);
 
     const t = makeDeps({ now: at(TODAY, '17:30'), copilot: () => ({ ok: true, text: 'PROJ-15 に当日 2.5h の作業時間を記録（見積もり なし）' }) });
     await stuckDraft.startStuckDraft(eligible, t.deps).promise;
@@ -74,16 +85,48 @@ describe('features/stuckDraft', () => {
   });
 
   // TC-STK-06（REQ-F4-09, REQ-F4-13, REQ-6.2-03, REQ-6.3-05）
-  it('TC-STK-06: 待たずに {promise, cancel} を返し、打ち切った後に届いた仮案は使わない', async () => {
+  it('TC-STK-06: 待たずに {promise, cancel} を返し、打ち切りは子プロセスの終了まで伝わり、後から届いた仮案は使わない', async () => {
     const t = makeDeps({ now: at(TODAY, '17:30') });
     const d = deferredCopilot();
     t.setCopilot(d.stub);
     const handle = stuckDraft.startStuckDraft([standardWorklogs()[0]], t.deps);
     expect(typeof handle.cancel).toBe('function');
     expect(handle.promise).toBeInstanceOf(Promise);
+    expect(t.copilotCalls).toHaveLength(1);
     handle.cancel();
+    expect(t.cancelCalls()).toBe(1); // deps.startCopilot の cancel が呼ばれる（本実装では子プロセスを終了させる）
     d.resolve({ ok: true, text: fixture('copilot/stuck-draft-ok.txt') });
     expect(await handle.promise).toBeNull();
+
+    // (b) deps.startCopilot を本物の copilotRunner.startCopilot（偽の spawn）にし、cancel が子プロセスの終了まで届くことを確かめる
+    const tmpRoot = await mkdtemp(join(tmpdir(), 'gt-stk-cancel-'));
+    try {
+      const r = makeDeps({ now: at(TODAY, '17:30'), config: enabledConfig() });
+      const fake = useRealStarter(r, { kind: 'hang' }, tmpRoot); // 子プロセスは自分では終わらない
+      const h = stuckDraft.startStuckDraft([standardWorklogs()[0]], r.deps);
+      await until(async () => fake.calls.length > 0);
+      expect(fake.calls).toHaveLength(1);
+      const child = fake.children[0];
+      expect(child.killCalls).toHaveLength(0);
+      expect(child.closed).toBe(false);
+      // 終了イベント（'close'）を待つ。hang の偽の子プロセスは kill されたときだけ終了イベントを出す
+      const closed = new Promise<{ code: number | null; signal: string | null }>((res) =>
+        child.once('close', (code: number | null, signal: string | null) => res({ code, signal })),
+      );
+      h.cancel();
+      expect(child.killCalls.length).toBeGreaterThan(0); // 子プロセスの終了処理が呼ばれた
+      // 打ち切りで子プロセスが終了した（シグナルで終わり、終了コードはない）
+      const ev = await closed;
+      expect(ev.code).toBeNull();
+      expect(ev.signal).not.toBeNull();
+      expect(child.closed).toBe(true);
+      expect(await h.promise).toBeNull();
+      // 作業フォルダも消える（設計 4.2）
+      await until(async () => (await readdir(tmpRoot)).length === 0);
+      expect(await readdir(tmpRoot)).toEqual([]);
+    } finally {
+      await rm(tmpRoot, { recursive: true, force: true });
+    }
   });
 
   // TC-STK-07（REQ-6.2-03）

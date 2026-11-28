@@ -74,7 +74,7 @@ export function resolveStuckAnswer({
     case 'edit': {
       const t = (editedText ?? '').trim();
       if (!t) return null;
-      if (t === draftText) return { text: t, origin: 'draftAsIs' }; // D-44
+      // 仮案と同じ文でも、「直す」で確定したら本人の文として扱う（D-44）
       return { text: t, origin: 'draftEdited' };
     }
     case 'free': {

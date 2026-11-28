@@ -69,6 +69,20 @@ describe('md/dailyMd', () => {
     expect(text).toContain('- 詰まり: S2 （出所: 仮案そのまま）');
     expect(text).toContain('- 詰まり: S3 （出所: 仮案を修正）');
     expect(dailyMd.parseDaily(text, '2026-11-26').raw.stuck.map((s) => s.origin)).toEqual(['self', 'draftAsIs', 'draftEdited']);
+
+    // (b) 2行の仮案を「そのまま使う」で採用した詰まり：保存して読み直しても、2行の原文と出所が元に戻る（D-55）
+    const two = 'PROJ-123 に当日 3.0h の作業時間を記録（見積もり 2.0h）\nPROJ-130 に当日 2.5h の作業時間を記録（見積もり なし）';
+    const doc2 = makeDoc('2026-11-26', { raw: { stuck: [{ text: two, origin: 'draftAsIs' }, { text: 'S4', origin: 'self' }] } });
+    const text2 = dailyMd.serializeDaily(doc2);
+    expect(text2).toContain(
+      '- 詰まり: PROJ-123 に当日 3.0h の作業時間を記録（見積もり 2.0h）\n  PROJ-130 に当日 2.5h の作業時間を記録（見積もり なし） （出所: 仮案そのまま）\n- 詰まり: S4 （出所: 本人）',
+    );
+    const reread = dailyMd.parseDaily(text2, '2026-11-26');
+    expect(reread.raw.stuck).toEqual([
+      { text: two, origin: 'draftAsIs' },
+      { text: 'S4', origin: 'self' },
+    ]);
+    expect(dailyMd.serializeDaily(reread)).toBe(text2);
   });
 
   // TC-DMD-05（REQ-5.3-14）
