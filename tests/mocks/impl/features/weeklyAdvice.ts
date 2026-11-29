@@ -5,6 +5,7 @@
  * - validateWeeklyOutput の opts の `recordGoalIds`（記録がある目標）と `records`（日付ごとの記録）は設計 8.8 のとおり任意。
  *   records を渡すと、根拠の該当箇所がその日のその節の記録にあるかも確かめる（設計 4.9.2・D-56）。
  * - loadWeeklyCandidates・saveWeeklyDecision は設計 8.8 の関数（targets/proposed.ts）。保存先は開いた週（weekId）。
+ * - loadWeeklyCandidates の showEntry は「曜日以外の導線の条件」（設計 8.8）。state.json の weeklyEntryShownDate が当日と同じ ISO 週なら false（TC-WAD-10）。
  */
 import type { WeeklyAdviceModule } from '../../../targets/features';
 import type { WeeklyAdviceAddition } from '../../../targets/proposed';
@@ -12,6 +13,7 @@ import type { DailyDoc, Deps, Goal } from '../../../targets/types';
 import { isCopilotAllowed } from '../core/config';
 import { addDays, formatHours, isoWeekId, isoWeekRange, prevWeekId, toDateStr } from '../core/dateUtil';
 import { dailyFile, weeklyFile } from '../core/paths';
+import { parseState } from '../core/state';
 import { containsForbiddenFor, stripFences } from '../copilot/textRules';
 import { parseDaily } from '../md/dailyMd';
 import { parseGoals } from '../md/goalsMd';
@@ -131,6 +133,11 @@ export function validateWeeklyOutput(
 // 設計 8.8 の関数（型は targets/proposed.ts）
 // ---------------------------------------------------------------------------
 
+async function readWeeklyEntryShownDate(deps: Deps): Promise<string | null> {
+  const t = await deps.fs.readText(deps.paths.stateFile);
+  return t === null ? null : (parseState(t).weeklyEntryShownDate ?? null);
+}
+
 async function loadGoals(deps: Deps): Promise<Goal[] | null> {
   const t = await deps.fs.readText(deps.paths.goalsFile);
   return t === null ? null : parseGoals(t).goals;
@@ -181,7 +188,11 @@ export async function loadWeeklyCandidates(deps: Deps): Promise<{
     records,
   });
   if (!v.ok) return { ...none, noRecordGoals };
-  return { weekId, candidates: v.candidates, noRecordGoals, showEntry: v.candidates.length > 0 };
+  // 週1回：state.json の weeklyEntryShownDate と当日が同じ ISO 週なら導線を出さない（設計 4.9.2・D-56。日付の一致ではなく週で比べる）。
+  // 画面を開いたとき（トレイ・導線のクリック）は候補を返す。裏の生成を起こさないのは main の役目（TC-AGT-29）
+  const shown = await readWeeklyEntryShownDate(deps);
+  const shownThisWeek = !!shown && isoWeekId(shown) === weekId;
+  return { weekId, candidates: v.candidates, noRecordGoals, showEntry: v.candidates.length > 0 && !shownThisWeek };
 }
 
 export async function saveWeeklyDecision(

@@ -17,4 +17,5 @@
 | worklogs/standard.json | 標準データの当日 worklog（PROJ-123 3.0h・PROJ-200 1.0h・PROJ-456 0.5h） | EVE・STK・DGN |
 | config/*.json | 未知のキー（ダミーの接続情報）を足した config、β の承認を変えた config | CFG |
 | copilot/*.md | Copilot の偽の出力（合格するもの・不合格になるもの） | DGN・GIM・STK・WAD・PRP |
+| copilot/daily-output-g2.md | G2 の前進だけを書いた日次生成の出力（チケットキーを含まない） | 自動テストでは使わない。agent-tests の TC-AGT-29 手順6 の記録用ラッパーが返す（修正3周目 M-02） |
 | weekly/2026-W48.md | 要件 F9 の weekly md の例（〈〉を具体的な値にしたもの） | WMD-01 |

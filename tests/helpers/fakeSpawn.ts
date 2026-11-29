@@ -7,9 +7,11 @@ import { EventEmitter } from 'node:events';
 import type { SpawnFn } from '../targets/jtt-jira-copilot';
 
 export type SpawnBehavior =
-  | { kind: 'exit'; code: number; stdout?: string }
+  | { kind: 'exit'; code: number; stdout?: string; stderr?: string }
   | { kind: 'enoent' }
-  | { kind: 'hang' };
+  | { kind: 'hang' }
+  /** afterMs ミリ秒後（setTimeout。偽のタイマーで進められる）に stdout を出して終わる。kill されたらその時点で終わる */
+  | { kind: 'delayedExit'; afterMs: number; code: number; stdout?: string };
 
 export interface SpawnCall {
   command: string;
@@ -58,12 +60,21 @@ export function createFakeSpawn(behavior: SpawnBehavior): { spawn: SpawnFn; call
       return true;
     };
     children.push(child);
+    if (behavior.kind === 'delayedExit') {
+      // 起動した時点でタイマーを置く（偽のタイマーの時刻が spawn の時刻からの経過になる）
+      setTimeout(() => {
+        if (child.closed) return;
+        if (behavior.stdout) child.stdout.emit('data', Buffer.from(behavior.stdout, 'utf8'));
+        finish(behavior.code, null);
+      }, behavior.afterMs);
+    }
     // 実際の spawn と同じく、イベントは次のティック以降に出す
     setImmediate(() => {
       if (behavior.kind === 'enoent') {
         child.emit('error', Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' }));
         finish(-2, null);
       } else if (behavior.kind === 'exit') {
+        if (behavior.stderr) child.stderr.emit('data', Buffer.from(behavior.stderr, 'utf8'));
         if (behavior.stdout) child.stdout.emit('data', Buffer.from(behavior.stdout, 'utf8'));
         finish(behavior.code, null);
       }

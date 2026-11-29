@@ -1,9 +1,9 @@
 /**
- * features/stalled（テスト設計 2.2.5。TC-STL-01・02）
+ * features/stalled（テスト設計 2.2.5。TC-STL-01〜03。03 は手動テストから移した分）
  * 使い始めの時期も同じ判定で、paused の目標は対象にしない（設計 5.1.4・D-40）。
  */
 import { describe, expect, it } from 'vitest';
-import { makeDoc, standardGoals } from '../../helpers/fixtures';
+import { makeConfig, makeDoc, standardGoals } from '../../helpers/fixtures';
 import { dateUtil, stalled } from '../../subjects';
 import type { DailyDoc } from '../../targets/types';
 
@@ -42,5 +42,22 @@ describe('features/stalled', () => {
   it('TC-STL-02: stalledGoalDays: 3 なら期間は 11-25〜11-27 で、G1・G2 の両方を返す', () => {
     const r = stalled.findStalledGoals({ today: '2026-11-30', goals: standardGoals(), docsByDate: records(), days: 3 });
     expect(r.map((x) => x.goalId)).toEqual(['G1', 'G2']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 手動テストから移した分（manual-reduction-log.md。TC-MAN-04 手順2「stalledGoalDays を 30 にすると G2 が出なくなる」）
+// ---------------------------------------------------------------------------
+
+describe('features/stalled（TC-MAN から移した分）', () => {
+  // TC-STL-03（REQ-F2-06, REQ-5.4-08）
+  it('TC-STL-03: config の stalledGoalDays（既定5・30 に変えた値）で判定期間が変わり、30 なら 11-20 に記録のある G2 も止まっていない', () => {
+    const days = (raw: Record<string, unknown>) => makeConfig(raw).stalledGoalDays;
+    expect(days({})).toBe(5);
+    expect(days({ stalledGoalDays: 30 })).toBe(30);
+    const run = (n: number) =>
+      stalled.findStalledGoals({ today: '2026-11-30', goals: standardGoals(), docsByDate: records(), days: n }).map((x) => x.goalId);
+    expect(run(days({}))).toEqual(['G2']);
+    expect(run(days({ stalledGoalDays: 30 }))).toEqual([]);
   });
 });

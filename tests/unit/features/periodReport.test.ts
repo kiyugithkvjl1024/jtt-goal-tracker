@@ -1,11 +1,13 @@
 /**
- * features/periodReport（β。テスト設計 2.2.8。TC-PRP-01〜05）
+ * features/periodReport（β。テスト設計 2.2.8。TC-PRP-01〜06。06 は手動テストから移した分（Codex 指摘 M-03 の対応））
  * TC-PRP-04 は設計 4.8（D-33）の β の追加語で確かめる。評価語は弾き、事実の記述は通す（テスト設計 3章 #5 は解消済み）。
  */
 import { expect, it } from 'vitest';
 import { describeBeta } from '../../helpers/beta';
-import { makeDoc, standardGoals } from '../../helpers/fixtures';
-import { periodReport, reportMd } from '../../subjects';
+import { makeDeps } from '../../helpers/deps';
+import { at, dailyPath, fixture, GOALS_MD, makeConfig, makeDoc, standardGoals, standardPaths, standardWorklogs } from '../../helpers/fixtures';
+import { norm } from '../../helpers/memFs';
+import { dailyGenerate, dateUtil, morning, periodReport, reportMd, scheduler, state, weeklyAdvice } from '../../subjects';
 import type { DailyDoc } from '../../targets/types';
 
 const G1 = (progress: string | null, hours: number) => ({ id: 'G1', name: '設計レビューの質を上げる', progress, work: [{ key: 'PROJ-123', hours }] });
@@ -101,5 +103,60 @@ describeBeta('features/periodReport（β）', () => {
     for (const s of ['- 2026-11-24: 観点表を作った', '- 2026-11-25: 指摘が修正に反映された', '- 2026-11-24: PROJ-123 〇〇の実装', '- PROJ-123（3.5h）', '- 2026-11-24: L1']) {
       expect(a, s).toContain(s);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 手動テストから移した分（Codex 指摘 M-03。TC-MAN-31 の「1週間ふだんどおりに使っても自動では生成しない」のうち、
+// 時計を進めて features の自動の流れで確かめられる部分）。main の契機（起動・復帰・再起動）とつながった実際の版は TC-AGT-31。
+// F9 の loadWeeklyCandidates も毎日呼ぶので、実装ガイドでは F9 を作る S19 の完了条件（修正2周目。S18 では F9 がモックのまま）。
+// ---------------------------------------------------------------------------
+
+describeBeta('features/periodReport（β・TC-MAN から移した分）', () => {
+  const P = standardPaths();
+  const OK_DAILY = fixture('copilot/daily-output-ok.md');
+  const WEEKLY_OUT = '### G1\n- 候補: 観点表を使うと、目印に近づく可能性がある\n- 根拠: 2026-11-26「前進」PROJ-123';
+
+  // TC-PRP-06（REQ-F8-01）
+  it('TC-PRP-06: β の2用途を承認済みにして、週をまたぐ7日間（11-26〜12-02）に朝・夕・F9 の自動の流れを毎日流しても、期間レポートの生成・書き込みはない', async () => {
+    const config = makeConfig({ copilot: { enabled: true, betaApproved: { periodReport: true, weeklyAdvice: true } } });
+    const t = makeDeps({
+      now: at('2026-11-26', '08:30'),
+      config,
+      files: { [P.goalsFile]: GOALS_MD },
+      copilot: (req) =>
+        req.purpose === 'daily'
+          ? { ok: true, text: OK_DAILY }
+          : req.purpose === 'weeklyAdvice'
+            ? { ok: true, text: WEEKLY_OUT }
+            : { ok: true, text: '- 要約: X' },
+    });
+    const days = ['2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02'];
+    expect([...new Set(days.map((d) => dateUtil.isoWeekId(d)))]).toEqual(['2026-W48', '2026-W49']); // 週をまたぐ
+    let st = state.parseState('');
+    for (const d of days) {
+      // 朝：起動・ロック解除・1分ごとの処理の判定（main が自動で呼ぶ）と、朝の確定（本人の操作で呼ぶ保存）
+      t.deps.clock.now = () => at(d, '08:30');
+      for (const trigger of ['startup', 'unlock', 'tick'] as const) {
+        if (scheduler.shouldNotifyMorning({ now: at(d, '08:30'), config, state: st, idleSec: 5, trigger })) st = { ...st, morningNotifiedDate: d };
+      }
+      expect(await morning.commitMorning({ selected: ['PROJ-123 〇〇の実装'], rewrites: [] }, t.deps)).toEqual({ ok: true });
+      // 夕：記録 → 日次生成 → F9 の候補の生成と導線の判定。main は設定曜日だけ呼ぶが、ここでは毎日呼んで広く確かめる
+      t.deps.clock.now = () => at(d, '17:40');
+      const submitted = await dailyGenerate.submitEvening(
+        { highlights: [{ text: 'PROJ-123 〇〇の実装', goalId: null }], stuck: null, ifThen: null, shownDraftKeys: [] },
+        standardWorklogs(),
+        t.deps,
+      );
+      if (submitted.needsAi) await dailyGenerate.generateDaily(d, standardWorklogs(), t.deps, submitted.sessionStuck);
+      await weeklyAdvice.loadWeeklyCandidates(t.deps);
+      st = { ...st, eveningAutoShownDate: d };
+    }
+    // 7日分の daily md ができ、F9 の生成も呼ばれている（自動の流れが実際に動いた）
+    for (const d of days) expect(t.fs.get(dailyPath(d)), d).not.toBeNull();
+    expect(t.copilotCalls.some((c) => c.purpose === 'weeklyAdvice')).toBe(true);
+    // 期間レポートは自動では作らない：reports/ への書き込みがなく、期間レポートの用途で Copilot を呼んでいない
+    expect(t.fs.writtenPaths().filter((p) => p.startsWith(norm(P.reportsDir)))).toEqual([]);
+    expect(t.copilotCalls.filter((c) => c.purpose === 'periodReport' || c.templateName === 'period-report')).toEqual([]);
   });
 });

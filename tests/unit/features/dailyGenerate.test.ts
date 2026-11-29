@@ -1,5 +1,5 @@
 /**
- * features/dailyGenerate（テスト設計 2.2.7。TC-DGN-01〜15）
+ * features/dailyGenerate（テスト設計 2.2.7。TC-DGN-01〜21。16〜21 は手動テストから移した分）
  *
  * 設計の改訂（テスト設計 3章 #2〜#4 は解消済み）に合わせて確かめるもの：
  * - TC-DGN-10：D-11（Copilot を呼ばなかった日は generated: true にしない）
@@ -9,7 +9,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deferredCopilot, makeDeps, useRealRunner, type TestDeps } from '../../helpers/deps';
 import { createFakeSharedModule } from '../../helpers/fakeJira';
 import { at, DATA_DIR, dailyPath, enabledConfig, fixture, GOALS_MD, makeConfig, makeDoc, standardGoals, standardPaths, standardWorklogs, TODAY } from '../../helpers/fixtures';
@@ -434,5 +434,177 @@ describe('features/dailyGenerate：保存と生成', () => {
     expect(b.fs.attemptedPaths().filter((p) => !inDataDir(p))).toEqual([]);
     // ログにも内容を書かない（D-52）
     expect(JSON.stringify(b.logs)).not.toContain('PROJ-123');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 手動テストから移した分（manual-reduction-log.md。TC-MAN-10・14・15・16・17・19 の、ファイルの中身と時間で判定できる部分）
+// ---------------------------------------------------------------------------
+
+describe('features/dailyGenerate（TC-MAN から移した分）', () => {
+  /** 偽の spawn が呼ばれるまで待つ（作業フォルダの準備は実際のファイル操作。setImmediate は偽のタイマーに含めない） */
+  async function untilCalled(calls: unknown[]) {
+    for (let i = 0; i < 1000 && calls.length === 0; i++) await new Promise((r) => setImmediate(r));
+  }
+  const flush = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  };
+
+  // TC-DGN-16（REQ-F4-04）
+  it('TC-DGN-16: 同じ日に夕を2回記録すると、1回目の生データと明日の一手が残り、2回目の分がその後ろに追記される（worklog 行は最新に置き換わる）', async () => {
+    const t = eveningDeps({ enabled: false });
+    await runEvening(t, { highlights: [HL], stuck: null, ifThen: IF_THEN, shownDraftKeys: [] });
+    const later = standardWorklogs().map((w) => (w.key === 'PROJ-123' ? { ...w, hours: 3.5 } : w));
+    const second = await dailyGenerate.submitEvening(
+      {
+        highlights: [{ text: 'レビュー観点を一覧にした', goalId: 'G1' }],
+        stuck: STUCK_SELF,
+        ifThen: { situation: '昼休みから戻ったとき', action: 'PROJ-200 の CI を直す' },
+        shownDraftKeys: [],
+      },
+      later,
+      t.deps,
+    );
+    expect(second.savedTo).toBe(FILE);
+    const lines = t.fs.get(FILE)!.split('\n');
+    const idx = (l: string) => lines.indexOf(l);
+    // 生データ：1回目のハイライト → 2回目のハイライト → 2回目の詰まり
+    expect(idx('- ハイライト: PROJ-123 〇〇の実装')).toBeGreaterThan(-1);
+    expect(idx('- ハイライト: レビュー観点を一覧にした （目標: G1）')).toBeGreaterThan(idx('- ハイライト: PROJ-123 〇〇の実装'));
+    expect(idx(`- 詰まり: ${STUCK_SELF.text} （出所: 本人）`)).toBeGreaterThan(-1);
+    // 明日の一手：1回目 → 2回目
+    const first = idx('- もし朝、最初に計測を始めたときなら、PROJ-123 のテストを書く');
+    expect(first).toBeGreaterThan(-1);
+    expect(idx('- もし昼休みから戻ったときなら、PROJ-200 の CI を直す')).toBeGreaterThan(first);
+    // worklog 行は1行だけで、今回の取得結果
+    expect(lines.filter((l) => l.startsWith('- worklog:'))).toEqual(['- worklog: PROJ-123 3.5h / PROJ-200 1.0h / PROJ-456 0.5h']);
+  });
+
+  // TC-DGN-17（REQ-F4-16, REQ-3.1-P1）
+  it('TC-DGN-17: 3問をすべてスキップしても保存は成功し、生データの worklog 行が書かれる。警告・エラーを表す値もログもなく、Copilot も呼ばない', async () => {
+    const t = eveningDeps({ enabled: true, copilot: () => ({ ok: true, text: OK_OUTPUT }) });
+    const r = await dailyGenerate.submitEvening({ highlights: [], stuck: null, ifThen: null, shownDraftKeys: [] }, standardWorklogs(), t.deps);
+    expect(r.savedTo).toBe(FILE);
+    expect(r.needsAi).toBe(false);
+    expect(Object.keys(r).sort()).toEqual(['doc', 'needsAi', 'savedTo', 'sessionStuck']); // 警告を表す値がない
+    expect(t.copilotCalls).toHaveLength(0);
+    expect(t.logs).toEqual([]);
+    const text = t.fs.get(FILE)!;
+    expect(text).toContain('- worklog: PROJ-123 3.0h / PROJ-200 1.0h / PROJ-456 0.5h');
+    expect(text).not.toContain('- ハイライト:');
+    expect(text).not.toContain('- 詰まり:');
+    expect(text).not.toContain('## 明日の一手');
+    expect(text).toMatch(/^generated: false$/m);
+    // (b) 全問スキップで Jira も失敗した日（回答0件・worklog なし）は、何も書かない（設計 5.2.4・D-48）
+    const none = eveningDeps({ enabled: true });
+    const r2 = await dailyGenerate.submitEvening({ highlights: [], stuck: null, ifThen: null, shownDraftKeys: [] }, null, none.deps);
+    expect(r2.savedTo).toBeNull();
+    expect(none.fs.writes).toEqual([]);
+    expect(none.logs).toEqual([]);
+  });
+
+  // TC-DGN-18（REQ-F4-17, REQ-3.1-P7）
+  it('TC-DGN-18: 生成結果の md は目標別に「前進」と「今日分かったこと」を持ち、表示用の「なぜ」はファイルに書かれない。返す markdown はファイルの中身と同じ', async () => {
+    const t = eveningDeps({ enabled: true, copilot: () => ({ ok: true, text: OK_OUTPUT }) });
+    const { generated } = await runEvening(t, { highlights: [HL], stuck: STUCK_SELF, ifThen: null, shownDraftKeys: [] });
+    expect(generated!.generated).toBe(true);
+    const text = t.fs.get(FILE)!;
+    expect(generated!.markdown).toBe(text);
+    const lines = text.split('\n');
+    const g1 = lines.indexOf('### G1: 設計レビューの質を上げる');
+    expect(g1).toBeGreaterThan(-1);
+    expect(lines[g1 + 1]).toMatch(/^- 前進: /);
+    expect(section(text, '今日分かったこと')).not.toBeNull();
+    // 「なぜ」は結果画面で表示するときだけ差し込む（設計 5.2.4・D-47）
+    for (const s of ['なぜ', '手戻りを減らしたいから', '確認の手間を減らしたいから']) expect(text, s).not.toContain(s);
+  });
+
+  // TC-DGN-19（REQ-F4-21, REQ-6.2-01）
+  it('TC-DGN-19: 生成に失敗した前日の daily md を翌日に再生成すると、前日のファイルが generated: true になり、当日のファイルはできない', async () => {
+    const PREV = '2026-11-25';
+    const prevFile = dailyPath(PREV);
+    // 前日：生成に失敗（存在しないコマンドを指定したときと同じ exit）
+    const day1 = makeDeps({ now: at(PREV, '17:30'), config: enabledConfig(), files: { [P.goalsFile]: GOALS_MD }, copilot: () => ({ ok: false, kind: 'exit' }) });
+    const worklogs = standardWorklogs();
+    const s = await dailyGenerate.submitEvening({ highlights: [HL], stuck: STUCK_SELF, ifThen: IF_THEN, shownDraftKeys: [] }, worklogs, day1.deps);
+    expect((await dailyGenerate.generateDaily(PREV, worklogs, day1.deps, s.sessionStuck)).generated).toBe(false);
+    const before = day1.fs.get(prevFile)!;
+    expect(before).toMatch(/^generated: false$/m);
+
+    // 翌日：Copilot が使える状態に戻し、前日の結果画面で「再生成」（Jira を取り直さない＝worklogs null。設計 5.2.4・D-53）
+    const day2 = makeDeps({ now: at(TODAY, '09:10'), config: enabledConfig(), files: Object.fromEntries(day1.fs.files), copilot: () => ({ ok: true, text: OK_OUTPUT }) });
+    const prevDocBefore = dailyMd.parseDaily(before, PREV);
+    expect(dailyGenerate.shouldShowRetry({ doc: prevDocBefore, goals: standardGoals(), config: day2.deps.getConfig() })).toBe(true);
+    const r = await dailyGenerate.generateDaily(PREV, null, day2.deps);
+    expect(r.generated).toBe(true);
+    const after = day2.fs.get(prevFile)!;
+    expect(after).toMatch(/^generated: true$/m);
+    expect(after).toContain('- 前進: PROJ-123 の実装が進み、レビュー観点の一覧ができた');
+    expect(section(after, '生データ')).toBe(section(before, '生データ'));
+    expect(section(after, '明日の一手')).toBe(section(before, '明日の一手'));
+    // 入力は前日のファイルの生データ（worklog はキーと時間だけ。D-29）
+    expect(day2.copilotCalls).toHaveLength(1);
+    expect(day2.copilotCalls[0].input).toContain('PROJ-123（3.0h）');
+    expect(day2.fs.get(dailyPath(TODAY))).toBeNull();
+    expect(day2.fs.writtenPaths()).toEqual([norm(prevFile)]);
+  });
+
+  // TC-DGN-20（REQ-6.3-04, REQ-6.2-01）
+  it('TC-DGN-20: 生成が40秒かかっても待たずに保存済みで、終わると generated: true になる。90秒かかる生成は既定の60秒で打ち切られ、テンプレートのまま再生成を出せる', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const answers: EveningAnswers = { highlights: [HL], stuck: STUCK_SELF, ifThen: IF_THEN, shownDraftKeys: [] };
+
+    // (a) 40秒かかる生成
+    const a = eveningDeps({ enabled: true });
+    const spawnA = useRealRunner(a, { kind: 'delayedExit', afterMs: 40_000, code: 0, stdout: OK_OUTPUT }, tmpRoot);
+    const sa = await dailyGenerate.submitEvening(answers, standardWorklogs(), a.deps);
+    expect(sa.needsAi).toBe(true);
+    const pa = dailyGenerate.generateDaily(TODAY, standardWorklogs(), a.deps, sa.sessionStuck);
+    await untilCalled(spawnA.calls);
+    expect(spawnA.calls).toHaveLength(1);
+    vi.advanceTimersByTime(39_000);
+    await flush();
+    // 生成の途中（画面を閉じてもよい時点）で、回答と worklog はもうファイルにある
+    expect(a.fs.get(FILE)!).toMatch(/^generated: false$/m);
+    expect(a.fs.get(FILE)!).toContain('- ハイライト: PROJ-123 〇〇の実装');
+    vi.advanceTimersByTime(1_000);
+    expect((await pa).generated).toBe(true);
+    expect(a.fs.get(FILE)!).toMatch(/^generated: true$/m);
+
+    // (b) 90秒かかる生成（timeoutSec は既定の60）
+    const b = eveningDeps({ enabled: true });
+    expect(b.deps.getConfig().copilot.timeoutSec).toBe(60);
+    const spawnB = useRealRunner(b, { kind: 'delayedExit', afterMs: 90_000, code: 0, stdout: OK_OUTPUT }, tmpRoot);
+    const sb = await dailyGenerate.submitEvening(answers, standardWorklogs(), b.deps);
+    let settled = false;
+    const pb = dailyGenerate.generateDaily(TODAY, standardWorklogs(), b.deps, sb.sessionStuck).then((r) => {
+      settled = true;
+      return r;
+    });
+    await untilCalled(spawnB.calls);
+    vi.advanceTimersByTime(59_000);
+    await flush();
+    expect(settled).toBe(false);
+    vi.advanceTimersByTime(1_000);
+    expect((await pb).generated).toBe(false);
+    const text = b.fs.get(FILE)!;
+    expect(text).toMatch(/^generated: false$/m);
+    expect(text).toContain('- ハイライト: PROJ-123 〇〇の実装');
+    expect(text).not.toContain('- 前進:');
+    expect(dailyGenerate.shouldShowRetry({ doc: fileDoc(b), goals: standardGoals(), config: b.deps.getConfig() })).toBe(true);
+  });
+
+  // TC-DGN-21（REQ-6.2-07, REQ-F1-05）
+  it('TC-DGN-21: goals.md がない日の夕は、worklog をすべて「目標外」に書き、目標の節を作らない。Copilot が有効でも呼ばない', async () => {
+    const t = makeDeps({ now: at(TODAY, '17:30'), config: enabledConfig(), files: {}, copilot: () => ({ ok: true, text: OK_OUTPUT }) });
+    const r = await runEvening(t, { highlights: [HL], stuck: null, ifThen: null, shownDraftKeys: [] });
+    expect(r.submitted.savedTo).toBe(FILE);
+    expect(t.copilotCalls).toHaveLength(0);
+    const text = t.fs.get(FILE)!;
+    expect(text.split('\n').filter((l) => l.startsWith('### '))).toEqual(['### 目標外']);
+    const outside = section(text, '実績（目標別）')!;
+    for (const l of ['- PROJ-123（3.0h）', '- PROJ-200（1.0h）', '- PROJ-456（0.5h）']) expect(outside, l).toContain(l);
+    expect(text).toContain('- ハイライト: PROJ-123 〇〇の実装');
+    expect(t.fs.get(P.goalsFile)).toBeNull(); // goals.md を作らない
   });
 });

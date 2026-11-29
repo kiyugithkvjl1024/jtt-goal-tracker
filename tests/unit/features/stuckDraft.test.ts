@@ -1,15 +1,15 @@
 /**
- * features/stuckDraft（テスト設計 2.2.6。TC-STK-01〜07）
+ * features/stuckDraft（テスト設計 2.2.6。TC-STK-01〜08。08 は手動テストから移した分）
  * 「直近2日分」は前日・前々日の2日間（ファイルがない日はさかのぼらない。設計 4.6.1・D-30）。
  */
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { deferredCopilot, makeDeps, useRealRunner, useRealStarter } from '../../helpers/deps';
 import { at, enabledConfig, fixture, makeConfig, makeDoc, standardWorklogs, TODAY } from '../../helpers/fixtures';
 import { dailyGenerate, stuckDraft } from '../../subjects';
-import type { Worklog } from '../../targets/types';
+import type { CopilotResult, Worklog } from '../../targets/types';
 
 const wl = (key: string, hours: number, estimateHours: number | null): Worklog => ({ key, summary: `${key} の作業`, estimateHours, hours });
 const A = wl('PROJ-1', 2.0, null);
@@ -147,5 +147,56 @@ describe('features/stuckDraft', () => {
     } finally {
       await rm(tmpRoot, { recursive: true, force: true });
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 手動テストから移した分（manual-reduction-log.md。TC-MAN-13 の時間の条件を偽のタイマーで計る）
+// ---------------------------------------------------------------------------
+
+describe('features/stuckDraft（TC-MAN から移した分）', () => {
+  const DRAFT = 'PROJ-123 に当日 3.0h の作業時間を記録（見積もり 2.0h）';
+  /** ms ミリ秒後に仮案を返す Copilot（偽のタイマーで進める） */
+  const after = (ms: number) => () => new Promise<CopilotResult>((r) => setTimeout(() => r({ ok: true, text: DRAFT }), ms));
+  const flush = async () => {
+    for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+  };
+
+  // TC-STK-08（REQ-F4-09, REQ-F4-13, REQ-6.3-05）
+  it('TC-STK-08: 30秒かかる仮案は開いてから10秒で Q2 に進むと使わず、40秒待っても差し込まない。すぐ届く仮案は5秒後の Q2 で使える。どちらも Q1 を待たせない', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const eligible = stuckDraft.selectEligibleTickets(standardWorklogs(), [], null, TODAY);
+    expect(eligible.map((w) => w.key)).toEqual(['PROJ-123']); // 2.0h 以上の対象がある
+
+    // (a) 30秒かかる。画面を開いた時点（0秒）で裏の生成を始め、戻り値はその場で返る（Q1 の操作を待たせない）
+    const a = makeDeps({ now: at(TODAY, '17:30'), config: enabledConfig(), copilot: after(30_000) });
+    let valueA: unknown = 'pending';
+    const ha = stuckDraft.startStuckDraft(eligible, a.deps);
+    void ha.promise.then((v) => (valueA = v));
+    await flush();
+    expect(valueA).toBe('pending');
+    vi.advanceTimersByTime(10_000); // 10秒後に Q2 へ進む
+    await flush();
+    expect(valueA).toBe('pending'); // まだ届いていない
+    ha.cancel(); // evening:enterQ2 は未着の生成を打ち切る（設計 5.2.4）
+    await flush();
+    expect(valueA).toBeNull(); // Q2 は自由入力だけ
+    expect(a.cancelCalls()).toBe(1);
+    vi.advanceTimersByTime(30_000); // Q2 のまま40秒（開いてから）まで待つ
+    await flush();
+    expect(valueA).toBeNull(); // 後から届いても差し込まない
+    expect(a.logs).toEqual([]); // エラーを記録・表示する経路がない
+
+    // (b) すぐ届く（0秒）。5秒待ってから Q2 に進むと仮案が出る
+    const b = makeDeps({ now: at(TODAY, '17:30'), config: enabledConfig(), copilot: after(0) });
+    let valueB: unknown = 'pending';
+    const hb = stuckDraft.startStuckDraft(eligible, b.deps);
+    void hb.promise.then((v) => (valueB = v));
+    vi.advanceTimersByTime(5_000);
+    await flush();
+    expect(valueB).toEqual({ text: DRAFT, keys: ['PROJ-123'] });
+    hb.cancel(); // Q2 に入る時点の打ち切りは、届いた後なら子プロセスに伝えない
+    expect(b.cancelCalls()).toBe(0);
+    expect(await hb.promise).toEqual({ text: DRAFT, keys: ['PROJ-123'] });
   });
 });

@@ -1,5 +1,5 @@
 /**
- * ソース全体の静的検査（テスト設計 2.2.9。TC-STA-01〜09）
+ * ソース全体の静的検査（テスト設計 2.2.9。TC-STA-01〜10。TC-STA-10 は手動テストから移した分）
  *
  * 調べる場所は helpers/staticScan.ts の SRC_ROOT・APP_ROOT（既定はモックと代役。本実装では環境変数で src/ を指す）。
  * - SRC_ROOT/{core,md,jtt,jira,copilot,features} … ロジック（モック実装）
@@ -175,7 +175,7 @@ describe('静的検査', () => {
     expect(labels).toContain('config.json を開く');
     for (const a of ALPHA) expect(labels, a).toContain(a);
     expect(labels.filter((l) => ![...ALPHA, ...BETA, NOTICE].includes(l))).toEqual([]);
-    // α のビルドで β の項目・チャネルを出さないことは、書き方に依存しないよう手動（TC-MAN-32）で確かめる（R-23）
+    // α のビルドで β の項目・チャネルを出さないことは、書き方に依存しないようエージェント実行テスト（TC-AGT-32。旧 TC-MAN-32）で確かめる（R-23）
     const NG = /共有|エクスポート|ランキング|比較|設定画面|share|export|ranking|compare|settings/i;
     for (const l of labels) expect(l, l).not.toMatch(NG);
     // IPC のチャネル名は、どのファイルに置かれていても拾う（定数を別モジュールに置いてもよい。再確認 R-23）。
@@ -193,5 +193,32 @@ describe('静的検査', () => {
     const files = listSrc('');
     expect(files.some((f) => f.rel.startsWith('copilot/defaults/'))).toBe(true);
     for (const f of files) for (const n of NAMES) expect(f.text.includes(n), `${f.rel}: ${n}`).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 手動テストから移した分（manual-reduction-log.md。TC-MAN-07 手順2「新ツールのソースで Jira の REST の URL を探す」と、
+// 手順1 のうち新ツール側の package.json で判定できる部分）。JTT 側の package.json・インストール済みの版の比較は TC-AGT-07
+// ---------------------------------------------------------------------------
+
+describe('静的検査（TC-MAN から移した分）', () => {
+  const REST = /\/rest\/(api|agile|auth)\//;
+
+  // TC-STA-10（REQ-F3-04, REQ-F6-01）
+  it('TC-STA-10: ソース（コメントを含む）に Jira の REST の URL がなく（取得処理を複製しない）、@jtt/jira-client はローカルの file: 参照で読み込む', () => {
+    const files = listSrc('');
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) expect(f.text, f.rel).not.toMatch(REST);
+    const dep = readAppPackageJson().dependencies?.['@jtt/jira-client'];
+    expect(dep).toBeDefined();
+    expect(dep!.startsWith('file:'), String(dep)).toBe(true);
+    // 共有モジュールを読み込むのは jira/jiraService と jtt/* だけ（設計 1.4。features・main などから直接使わない）
+    const importers = listSrc('', CODE_EXTS)
+      .filter((f) => valueImports(f.text).includes('@jtt/jira-client'))
+      .map((f) => f.rel.replace(/\.(c|m)?[jt]s$/, ''));
+    expect(importers.filter((r) => r !== 'jira/jiraService' && !r.startsWith('jtt/'))).toEqual([]);
+    // 検出器の確認
+    expect('const u = `${base}/rest/api/2/search`;').toMatch(REST);
+    expect(valueImports("import { createJiraClient } from '@jtt/jira-client';")).toEqual(['@jtt/jira-client']);
   });
 });

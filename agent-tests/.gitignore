@@ -1,0 +1,7 @@
+node_modules/
+evidence/
+tools/bin/
+# TimeTracker AX の画面の URL・セレクタ（会社の URL を含むため。tools/ttax-records.mjs）
+tools/ttax.config.json
+# 合成の識別値（tools/canary.mjs。秘密ではないが証拠・履歴に残さない）
+canary*.json

@@ -45,7 +45,9 @@ export interface StopEventsReaderAddition {
 
 /**
  * features/weeklyAdvice（設計 8.8）。
- * - loadWeeklyCandidates：IPC `weekly:load` と 4.9.2 の導線判定の処理本体（曜日と「その日まだ出していない」の条件は除く。TC-MAN-29）
+ * - loadWeeklyCandidates：IPC `weekly:load` と 4.9.2 の導線判定の処理本体。showEntry は曜日以外の導線の条件（設計 8.8。
+ *   記録日数と、state.json の weeklyEntryShownDate と当日の ISO 週の比較を含む。TC-WAD-10）。曜日の比較・state の書き込み・
+ *   同じ週に裏の生成を起こさないことは main 側（TC-AGT-29。旧 TC-MAN-29）
  * - saveWeeklyDecision：IPC `weekly:decide` の処理本体。`weekly/<weekId>.md`（開いた週）に追記し、採用日は押した日
  */
 export interface WeeklyAdviceAddition {

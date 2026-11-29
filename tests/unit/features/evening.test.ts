@@ -1,5 +1,5 @@
 /**
- * features/evening（テスト設計 2.2.6。TC-EVE-01〜11）
+ * features/evening（テスト設計 2.2.6。TC-EVE-01〜12。12 は手動テストから移した分）
  */
 import { describe, expect, it } from 'vitest';
 import { fixture, makeDoc, standardGoals, standardWorklogs, TODAY } from '../../helpers/fixtures';
@@ -126,5 +126,35 @@ describe('features/evening', () => {
     const out = evening.mergeSession(existing, { ...NO_ANSWERS, highlights: [{ text: '自由入力のハイライト', goalId: null }] }, { date: TODAY, worklogs: null });
     expect(out!.raw.worklog).toEqual([{ key: 'PROJ-123', hours: 1.5 }]);
     expect(dailyMd.serializeDaily(out!)).toContain('- worklog: PROJ-123 1.5h');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 手動テストから移した分（manual-reduction-log.md。TC-MAN-21 の、表示データと md の書式で判定できる部分）
+// ---------------------------------------------------------------------------
+
+describe('features/evening（TC-MAN から移した分）', () => {
+  // TC-EVE-12（REQ-F6-06）
+  it('TC-EVE-12: 見積もりを超えたチケットと超えていないチケットで、夕の候補データと daily md の行の形が同じ（超過を表す値・記号がない）', () => {
+    const worklogs = [
+      { key: 'PROJ-123', summary: '〇〇の実装', estimateHours: 2.0, hours: 3.0 }, // 見積もり超過
+      { key: 'PROJ-200', summary: 'CI 設定', estimateHours: 4.0, hours: 1.0 }, // 見積もり以内
+    ];
+    // Q1 の候補：どちらも同じキーだけを持ち、超過・差分・割合を表す値がない
+    const cands = evening.buildHighlightCandidates(worklogs, standardGoals());
+    expect(cands.map((c) => c.key)).toEqual(['PROJ-123', 'PROJ-200']);
+    for (const c of cands) expect(Object.keys(c).sort(), c.key).toEqual(['hours', 'key', 'marks', 'summary']);
+    expect(cands.map((c) => c.hours)).toEqual([3.0, 1.0]); // 時間は数値のまま
+    // Q3 の候補の文も同じ形
+    for (const a of evening.buildActionCandidates([], worklogs)) expect(a).toMatch(/^PROJ-\d+ \S/);
+
+    // 生成結果の md（目標別の関連作業・生データ）でも同じ書式
+    const doc = evening.mergeSession(null, NO_ANSWERS, { date: TODAY, worklogs })!;
+    doc.results = evening.buildResults(doc.raw, standardGoals(), worklogs);
+    const text = dailyMd.serializeDaily(doc);
+    const work = text.split('\n').filter((l) => l.startsWith('- 関連作業:'));
+    expect(work).toEqual(['- 関連作業: PROJ-123（3.0h）', '- 関連作業: PROJ-200（1.0h）']);
+    expect(text).toContain('- worklog: PROJ-123 3.0h / PROJ-200 1.0h');
+    for (const s of ['超過', 'オーバー', '⚠', '！', '!', '**', '<b>', '<strong']) expect(text, s).not.toContain(s);
   });
 });

@@ -1,11 +1,12 @@
 /**
- * features/goalsImport（テスト設計 2.2.5。TC-GIM-01〜05）
+ * features/goalsImport（テスト設計 2.2.5。TC-GIM-01〜06。06 は手動テストから移した分）
  */
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeDeps } from '../../helpers/deps';
 import { at, dailyPath, enabledConfig, fixture, GOALS_MD, makeConfig, standardPaths, TODAY } from '../../helpers/fixtures';
 import { norm } from '../../helpers/memFs';
-import { goalsImport } from '../../subjects';
+import { goalsImport, goalsMd } from '../../subjects';
 import type { CopilotResult } from '../../targets/types';
 
 const P = standardPaths();
@@ -79,5 +80,52 @@ describe('features/goalsImport', () => {
     expect(goalsImport.checkConfirmable({ goalsExists: true, draftText: draft1 })).toEqual({ ok: false, reason: 'exists' }); // (a)
     expect(goalsImport.checkConfirmable({ goalsExists: false, draftText: draft1 })).toEqual({ ok: true }); // (b)
     expect(goalsImport.checkConfirmable({ goalsExists: false, draftText: draft0 }).ok).toBe(false); // (c)
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 手動テストから移した分（manual-reduction-log.md。TC-MAN-20 の、ファイルの中身で判定できる流れ）
+// ---------------------------------------------------------------------------
+
+describe('features/goalsImport（TC-MAN から移した分）', () => {
+  const AI_TWO_GOALS =
+    '## G1: 目標A\n- なぜ: 理由A\n- 前進の目印: AI が書いた目印A\n\n## G2: 目標B\n- なぜ: 理由B\n- 前進の目印: AI が書いた目印B';
+
+  // TC-GIM-06（REQ-F1-01, REQ-F1-02, REQ-F1-03, REQ-F1-04）
+  it('TC-GIM-06: 目標2件の抽出で goals.draft.md だけができ（目標名・なぜあり、目印は空）、本人が直した下書きは確定できる。作り直すと前の下書きは日時付きで残り、goals.md があれば確定しない', async () => {
+    const t = makeDeps({ now: at(TODAY, '10:00'), config: enabledConfig(), files: {}, copilot: () => ({ ok: true, text: AI_TWO_GOALS }) });
+    // 1. 画像2枚で下書きを作る
+    expect(await goalsImport.extractGoals(['/img/a.png', '/img/b.png'], t.deps)).toEqual({ ok: true });
+    expect(t.fs.writtenPaths()).toEqual([norm(P.goalsDraftFile)]);
+    expect(t.fs.get(P.goalsFile)).toBeNull(); // goals.md はできない
+    const draft = t.fs.get(P.goalsDraftFile)!;
+    const parsed = goalsMd.parseGoals(draft).goals;
+    expect(parsed.map((g) => [g.id, g.name, g.why, g.mark, g.status])).toEqual([
+      ['G1', '目標A', '理由A', '', 'active'],
+      ['G2', '目標B', '理由B', '', 'active'],
+    ]);
+    expect(draft).not.toContain('AI が書いた目印'); // AI が返した目印は入らない
+
+    // 2. 本人が「なぜ」を1行に直して保存（エディタでの編集の代わりにファイルを書き換える）
+    const edited = draft.replace('- なぜ: 理由A', '- なぜ: 手戻りを減らしたいから');
+    t.fs.put(P.goalsDraftFile, edited);
+    // 3. 確定できる（goals.md がない・目標がある）。確定は main が下書きの名前を goals.md に変える（設計 5.4）
+    expect(goalsImport.checkConfirmable({ goalsExists: await t.deps.fs.exists(P.goalsFile), draftText: edited })).toEqual({ ok: true });
+    expect(goalsMd.parseGoals(edited).goals[0].why).toBe('手戻りを減らしたいから');
+
+    // 4. 新しい下書きを作ると、直した下書きは日時付きの名前で残る（D-51）
+    t.setCopilot(() => ({ ok: true, text: '## G1: 目標C\n- なぜ: 理由C' }));
+    expect(await goalsImport.extractGoals(['/img/c.png'], t.deps)).toEqual({ ok: true });
+    const backup = norm(join(dirname(P.goalsDraftFile), 'goals.draft.20261126-100000.md'));
+    expect(t.fs.renames).toEqual([{ from: norm(P.goalsDraftFile), to: backup }]);
+    expect(t.fs.get(backup)).toBe(edited);
+    // goals.md がある状態では確定しない（goals.md は変わらない）
+    t.fs.put(P.goalsFile, GOALS_MD);
+    expect(goalsImport.checkConfirmable({ goalsExists: await t.deps.fs.exists(P.goalsFile), draftText: t.fs.get(P.goalsDraftFile) })).toEqual({
+      ok: false,
+      reason: 'exists',
+    });
+    expect(t.fs.get(P.goalsFile)).toBe(GOALS_MD);
+    expect(t.fs.writtenPaths().filter((p) => p === norm(P.goalsFile))).toEqual([]);
   });
 });

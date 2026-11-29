@@ -1,5 +1,5 @@
 /**
- * features/morning（テスト設計 2.2.5。TC-MOR-01〜12）
+ * features/morning（テスト設計 2.2.5。TC-MOR-01〜14。13・14 は手動テストから移した分）
  * 朝の①②は前日の daily md だけを使う（設計 5.1.2・D-38）。
  */
 import { describe, expect, it } from 'vitest';
@@ -148,5 +148,72 @@ describeBeta('features/morning（β）', () => {
     expect(text).toContain('- 今日の候補: W');
     const reread = dailyMd.parseDaily(text, TODAY);
     expect(evening.buildActionCandidates(reread.morning.candidates, standardWorklogs())).toContain('W');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 手動テストから移した分（manual-reduction-log.md。TC-MAN-01・03 の、表示データと保存で判定できる部分）
+// ---------------------------------------------------------------------------
+
+describe('features/morning（TC-MAN から移した分）', () => {
+  const G1_ONLY = (date: string) =>
+    makeDoc(date, { goals: [{ id: 'G1', name: '設計レビューの質を上げる', progress: null, work: [{ key: 'PROJ-123', hours: 1.0 }] }] });
+
+  // TC-MOR-13（REQ-F2-02, REQ-6.2-08）
+  it('TC-MOR-13: 前日の daily md がない日は ①② の材料が空で、④ は直近の記録から作る。前進がない前日はハイライトの原文を ① の材料にする', () => {
+    // (a) 前日（11-25）の daily md がない。2日前（11-24）にはある（さかのぼらない。設計 5.1.2・D-38）
+    expect(morning.findPreviousDaily(TODAY, ['2026-11-24'])).toBeNull();
+    const a = morning.buildMorningView({ today: TODAY, prevDoc: null, goalsDoc: goalsDoc(), recentDocs: [G1_ONLY('2026-11-24')] });
+    expect(a.prevDate).toBeNull();
+    expect(a.progress).toEqual([]); // ① の区画を出さない
+    expect(a.highlights).toEqual([]);
+    expect(a.ifThens).toEqual([]); // ② の区画を出さない
+    expect(a.stalled).toEqual([{ goalId: 'G2', name: 'テスト自動化を広げる' }]); // ④ は前日の有無に関係なく出す
+    expect(a.goalsMissing).toBe(false);
+    for (const w of ['未記録', '抜け', '記録がない日', '日ぶり']) expect(JSON.stringify(a), w).not.toContain(w);
+
+    // (b) 前日に「前進」の行がなく、ハイライトだけがある → ① はハイライトの原文（設計 5.1.2）
+    const noProgress = makeDoc('2026-11-25', {
+      raw: { highlights: [{ text: 'レビュー観点を一覧にした', goalId: 'G1' }], stuck: [], worklog: [{ key: 'PROJ-123', hours: 1.0 }] },
+      ifThens: ['もし朝、最初に計測を始めたときなら、PROJ-123 のテストを書く'],
+    });
+    const b = morning.buildMorningView({ today: TODAY, prevDoc: noProgress, goalsDoc: goalsDoc(), recentDocs: [] });
+    expect(b.prevDate).toBe('2026-11-25');
+    expect(b.progress).toEqual([]);
+    expect(b.highlights).toEqual(['レビュー観点を一覧にした']);
+    expect(b.ifThens).toEqual(['もし朝、最初に計測を始めたときなら、PROJ-123 のテストを書く']);
+
+    // (c) 前進の行がある前日は、ハイライトを ① に出さない（前進が先）
+    const c = morning.buildMorningView({ today: TODAY, prevDoc: prevDoc(), goalsDoc: goalsDoc(), recentDocs: [] });
+    expect(c.progress.map((p) => p.text)).toEqual(['X']);
+    expect(c.highlights).toEqual([]);
+  });
+
+  // TC-MOR-14（REQ-F2-03, REQ-F2-04）
+  it('TC-MOR-14: 同じ日に朝を2回確定すると「朝」節は後の内容に置き換わり、ほかの節は残る。選択0件・書き換え0件の確定は何も書かない', async () => {
+    const eveningText = dailyMd.serializeDaily(
+      makeDoc(TODAY, { ifThens: ['もしX なら、Y'], raw: { highlights: [], stuck: [], worklog: [{ key: 'PROJ-123', hours: 1.5 }] } }),
+    );
+    const t = makeDeps({ now: at(TODAY, '08:40'), files: { [dailyPath(TODAY)]: eveningText } });
+    // 1回目：候補1件と書き換え1件
+    expect(
+      await morning.commitMorning({ selected: ['PROJ-123 〇〇の実装'], rewrites: [{ original: 'もしA なら、B', text: 'もしC なら、D' }] }, t.deps),
+    ).toEqual({ ok: true });
+    // 2回目：別の候補だけ（書き換えなし）
+    expect(await morning.commitMorning({ selected: ['G2 テスト自動化を広げる'], rewrites: [] }, t.deps)).toEqual({ ok: true });
+    const saved = t.fs.get(dailyPath(TODAY))!;
+    expect(saved).toContain('- 今日の候補: G2 テスト自動化を広げる');
+    expect(saved).not.toContain('PROJ-123 〇〇の実装');
+    expect(saved).not.toContain('- if-then の書き換え:');
+    expect(saved.split('\n').filter((l) => l === '## 朝')).toHaveLength(1);
+    // 「朝」以外の節（夕の記録）はそのまま
+    expect(saved).toContain('- もしX なら、Y');
+    expect(saved).toContain('- worklog: PROJ-123 1.5h');
+
+    // 選択0件・書き換え0件：ファイルを作らず、書き込みもしない（設計 5.1.6・D-41）
+    const empty = makeDeps({ now: at(TODAY, '08:40') });
+    expect(await morning.commitMorning({ selected: [], rewrites: [] }, empty.deps)).toEqual({ ok: true });
+    expect(empty.fs.writes).toEqual([]);
+    expect(empty.fs.get(dailyPath(TODAY))).toBeNull();
   });
 });

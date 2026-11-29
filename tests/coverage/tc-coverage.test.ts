@@ -1,6 +1,6 @@
 /**
  * テストケース ID の対応の確認（テスト設計 1.2「漏れ・余り」の自動テスト版）。
- * - test-design.md の自動ケース 125件のすべてが、ちょうど1つのテスト（`it('TC-…: …')`）に対応していること
+ * - test-design.md の自動ケース 144件のすべてが、ちょうど1つのテスト（`it('TC-…: …')`）に対応していること
  * - 各テストの直前に、同じ ID のコメント（`// TC-…（REQ-…）`）があること
  * - 一覧にない ID のテストがないこと
  */
@@ -38,13 +38,13 @@ describe('テストケース ID の対応', () => {
   const expected = allAutoCaseIds();
   const found = collect();
 
-  it('自動ケースは 125件（うち β 21件）', () => {
-    expect(expected).toHaveLength(125);
-    expect(BETA_CASES).toHaveLength(21);
+  it('自動ケースは 144件（うち β 24件）', () => {
+    expect(expected).toHaveLength(144);
+    expect(BETA_CASES).toHaveLength(24);
     expect(BETA_CASES.every((id) => expected.includes(id))).toBe(true);
   });
 
-  it('125件すべてに、ちょうど1つのテストがある（漏れなし・重複なし）', () => {
+  it('144件すべてに、ちょうど1つのテストがある（漏れなし・重複なし）', () => {
     const ids = found.map((f) => f.id);
     expect(expected.filter((id) => !ids.includes(id))).toEqual([]);
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
